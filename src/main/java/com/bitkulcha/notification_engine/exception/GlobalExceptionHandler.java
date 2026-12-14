@@ -77,4 +77,19 @@ public class GlobalExceptionHandler {
     public ResponseEntity<String> handleHouseMemberConflict(HouseMemberConflictException e) {
         return ResponseEntity.status(HttpStatus.CONFLICT).body(e.getMessage());
     }
+
+    @ExceptionHandler(BrokerMoveConflictException.class)
+    public ResponseEntity<String> handleBrokerMoveConflict(BrokerMoveConflictException e) {
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(e.getMessage());
+    }
+
+    @ExceptionHandler(RoleConflictException.class)
+    public ResponseEntity<String> handleRoleConflict(RoleConflictException e) {
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(e.getMessage());
+    }
+
+    @ExceptionHandler(DeviceSecretConflictException.class)
+    public ResponseEntity<String> handleDeviceSecretConflict(DeviceSecretConflictException e) {
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(e.getMessage());
+    }
 }

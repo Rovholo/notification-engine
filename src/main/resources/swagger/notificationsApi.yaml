@@ -7,11 +7,12 @@ servers:
   - url: /api
 
 paths:
-  /notification:
+  /admin/notification:
     post:
       summary: Send a notification
       description: Requires an access token for a user with the ADMIN role.
       operationId: sendMessage
+      tags: [Notification]
       security:
         - bearerAuth: []
       requestBody:

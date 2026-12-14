@@ -57,6 +57,15 @@ public class DeviceEntity {
     @Column(length = 64)
     private String secret;
 
+    @Column(name = "pending_secret", length = 64)
+    private String pendingSecret;
+
+    @Column(name = "rotate_again", nullable = false)
+    private boolean rotateAgain;
+
+    @Column(name = "broker_change_pending", nullable = false)
+    private boolean brokerChangePending;
+
     @JdbcTypeCode(SqlTypes.VARCHAR)
     @Column(name = "hardware_id", length = 36)
     private UUID hardwareId;
@@ -85,4 +94,9 @@ public class DeviceEntity {
     @JdbcTypeCode(SqlTypes.VARCHAR)
     @Column(name = "updated_by", length = 36)
     private UUID updatedBy;
+
+    /** The id shared by every channel of a board: the first channel's id, or the device's own for one channel. */
+    public UUID boardKey() {
+        return hardwareId != null ? hardwareId : id;
+    }
 }

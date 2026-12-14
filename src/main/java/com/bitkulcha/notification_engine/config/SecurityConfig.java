@@ -52,7 +52,7 @@ public class SecurityConfig {
                                 "/auth/password-reset/**").permitAll()
                         // Spring forwards failed requests here; without this a 400 from a public endpoint becomes a 401.
                         .requestMatchers("/error").permitAll()
-                        .requestMatchers("/notification", "/notification/**").hasRole(Role.ADMIN.name())
+                        .requestMatchers("/admin", "/admin/**").hasRole(Role.ADMIN.name())
                         .anyRequest().authenticated())
                 .exceptionHandling(e -> e.authenticationEntryPoint(
                         (request, response, authException) -> response.sendError(HttpStatus.UNAUTHORIZED.value())))

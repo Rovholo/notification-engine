@@ -203,3 +203,28 @@ ALTER TABLE devices ADD COLUMN last_seen_at TIMESTAMP(6);
 
 --rollback ALTER TABLE devices DROP COLUMN last_seen_at;
 --rollback ALTER TABLE devices DROP COLUMN connection;
+
+--changeset brendan:016-add-device-pending-secret
+-- The secret a board is moving to after someone left the house. Kept until a member's app confirms the board has it.
+-- rotate_again asks for one more rotation once that is confirmed, when someone else left before it was delivered.
+ALTER TABLE devices ADD COLUMN pending_secret VARCHAR(64);
+ALTER TABLE devices ADD COLUMN rotate_again BOOLEAN DEFAULT FALSE NOT NULL;
+
+--rollback ALTER TABLE devices DROP COLUMN rotate_again;
+--rollback ALTER TABLE devices DROP COLUMN pending_secret;
+
+--changeset brendan:017-add-house-broker
+-- The broker a house's devices and apps use; NULL means the default broker. pending_broker_id is the broker the house
+-- is moving to. A member's app on the local network moves each device and clears its broker_change_pending, and the
+-- house switches once no device is left waiting.
+ALTER TABLE houses ADD COLUMN broker_id VARCHAR(36);
+ALTER TABLE houses ADD COLUMN pending_broker_id VARCHAR(36);
+ALTER TABLE houses ADD CONSTRAINT fk_houses_broker FOREIGN KEY (broker_id) REFERENCES brokers (id);
+ALTER TABLE houses ADD CONSTRAINT fk_houses_pending_broker FOREIGN KEY (pending_broker_id) REFERENCES brokers (id);
+ALTER TABLE devices ADD COLUMN broker_change_pending BOOLEAN DEFAULT FALSE NOT NULL;
+
+--rollback ALTER TABLE devices DROP COLUMN broker_change_pending;
+--rollback ALTER TABLE houses DROP CONSTRAINT fk_houses_pending_broker;
+--rollback ALTER TABLE houses DROP CONSTRAINT fk_houses_broker;
+--rollback ALTER TABLE houses DROP COLUMN pending_broker_id;
+--rollback ALTER TABLE houses DROP COLUMN broker_id;

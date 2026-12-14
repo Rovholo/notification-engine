@@ -11,6 +11,7 @@ paths:
     get:
       summary: Get the houses the authenticated user owns or lives in
       operationId: getMyHouses
+      tags: [Homeq]
       security:
         - bearerAuth: []
       responses:
@@ -25,6 +26,7 @@ paths:
     post:
       summary: Create a house owned by the authenticated user
       operationId: createHouse
+      tags: [Homeq]
       security:
         - bearerAuth: []
       requestBody:
@@ -47,6 +49,7 @@ paths:
     post:
       summary: Add a device to a house the authenticated user owns
       operationId: addDevice
+      tags: [Homeq]
       security:
         - bearerAuth: []
       parameters:
@@ -82,6 +85,7 @@ paths:
     put:
       summary: Update a device in a house the authenticated user owns
       operationId: updateDevice
+      tags: [Homeq]
       security:
         - bearerAuth: []
       parameters:
@@ -124,6 +128,7 @@ paths:
         For devices set up before they had a secret, so the app can send one to the device on the local network.
         Every owner's app gets the same secret, whichever asked first.
       operationId: claimDeviceSecret
+      tags: [Homeq]
       security:
         - bearerAuth: []
       parameters:
@@ -159,10 +164,99 @@ paths:
         '404':
           description: No such house or device, or the user is not a member of the house
 
+  /homeq/houses/{houseId}/devices/{deviceId}/secret/commit:
+    post:
+      summary: Confirm that a device now uses its pending secret
+      description: >
+        Makes the pending secret the device's secret, for every channel on the same board. Confirming the secret
+        the device already has changes nothing, so a retry after a lost response is safe. If someone else left the
+        house while the change was waiting, the response carries the next pending secret.
+      operationId: commitDeviceSecret
+      tags: [Homeq]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: houseId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: deviceId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CommitDeviceSecretRequest'
+      responses:
+        '200':
+          description: The device, with the secret it has now
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Device'
+        '400':
+          description: Invalid request body, house id or device id
+        '404':
+          description: No such house or device, or the user is not a member of the house
+        '409':
+          description: The secret is neither the device's secret nor the one it is moving to
+
+  /homeq/houses/{houseId}/devices/{deviceId}/broker/commit:
+    post:
+      summary: Confirm that a device now uses the broker its house is moving to
+      description: >
+        Clears brokerChangePending for every channel on the same board. Once no device in the house is left waiting,
+        the house switches to the new broker and pendingBroker is cleared. Confirming the broker the house already
+        uses changes nothing, so a retry after a lost response is safe.
+      operationId: commitDeviceBroker
+      tags: [Homeq]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: houseId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: deviceId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CommitDeviceBrokerRequest'
+      responses:
+        '200':
+          description: The device
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Device'
+        '400':
+          description: Invalid request body, house id or device id
+        '404':
+          description: No such house or device, or the user is not a member of the house
+        '409':
+          description: The house is neither moving to nor using that broker
+
   /homeq/houses/{houseId}/residents:
     post:
       summary: Add a registered user to a house the authenticated user owns, as a resident
       operationId: addResident
+      tags: [Homeq]
       security:
         - bearerAuth: []
       parameters:
@@ -198,9 +292,11 @@ paths:
     delete:
       summary: Remove a resident from a house the authenticated user owns
       description: >
-        The resident stops getting the house and its device secrets from the server, but may still hold secrets
-        their app already loaded.
+        The resident stops getting the house and its device secrets from the server. Every secured device gets a
+        pending secret, so the secrets their app already loaded stop working once a member's app has moved each
+        device to it.
       operationId: removeResident
+      tags: [Homeq]
       security:
         - bearerAuth: []
       parameters:
@@ -225,6 +321,33 @@ paths:
           description: The user lives in the house but is not an owner
         '404':
           description: No such house or resident, or the user is not a member of the house
+
+  /homeq/houses/{houseId}/leave:
+    post:
+      summary: Leave a house the authenticated user lives in as a resident
+      description: >
+        The user stops getting the house and its device secrets, and every secured device gets a pending secret, as
+        when an owner removes a resident. Owners can't leave; an admin can remove an owner.
+      operationId: leaveHouse
+      tags: [Homeq]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: houseId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '204':
+          description: Left the house
+        '400':
+          description: Invalid house id
+        '403':
+          description: The user owns the house
+        '404':
+          description: No such house, or the user is not a member of it
 
 
 components:
@@ -256,12 +379,43 @@ components:
             $ref: '#/components/schemas/HouseMember'
         residents:
           type: array
+          description: Everyone who lives in the house. Only owners get it; residents get an empty list.
           items:
             $ref: '#/components/schemas/HouseMember'
         devices:
           type: array
           items:
             $ref: '#/components/schemas/Device'
+        broker:
+          $ref: '#/components/schemas/HouseBroker'
+        pendingBroker:
+          $ref: '#/components/schemas/HouseBroker'
+
+    HouseBroker:
+      type: object
+      description: >
+        A broker and the login for it. broker is the one the house uses; missing means the default broker from
+        getBroker. pendingBroker is the one the house is moving to: a member's app on the local network moves each
+        device whose brokerChangePending is set, then confirms it with commitDeviceBroker, and the house switches
+        once no device is left waiting.
+      required:
+        - id
+        - server
+        - username
+        - password
+        - secure
+      properties:
+        id:
+          type: string
+        server:
+          type: string
+          example: "broker.example.com"
+        username:
+          type: string
+        password:
+          type: string
+        secure:
+          type: boolean
 
     HouseMember:
       type: object
@@ -307,6 +461,17 @@ components:
           type: string
           description: >
             The key the app signs local network requests to the device with. Only house members get it.
+        pendingSecret:
+          type: string
+          description: >
+            The key the device is moving to after someone left the house. A member's app on the local network sends
+            it to the device, signed with the current secret, then confirms it with commitDeviceSecret. Until then the
+            device may use either key. Missing when no change is waiting.
+        brokerChangePending:
+          type: boolean
+          description: >
+            Whether the device still has to be moved to the house's pendingBroker by a member's app on the local
+            network.
         hardwareId:
           type: string
           description: >
@@ -439,6 +604,26 @@ components:
           type: string
           pattern: '^[0-9a-f]{64}$'
           description: The secret to give the device, as 64 hex characters, if it has none yet.
+
+    CommitDeviceBrokerRequest:
+      type: object
+      required:
+        - brokerId
+      properties:
+        brokerId:
+          type: string
+          format: uuid
+          description: The broker the device now uses.
+
+    CommitDeviceSecretRequest:
+      type: object
+      required:
+        - secret
+      properties:
+        secret:
+          type: string
+          pattern: '^[0-9a-f]{64}$'
+          description: The pending secret the device now uses, as 64 hex characters.
 
     UpdateDeviceRequest:
       type: object

@@ -14,4 +14,13 @@ public interface UserRepository extends JpaRepository<UserEntity, UUID> {
     Optional<UserEntity> findByEmail(String email);
 
     List<UserEntity> findAllByEmailIgnoreCase(String email);
+
+    /** Emails are stored as typed, so an exact match wins and otherwise a single case-insensitive match is used. */
+    default Optional<UserEntity> findByTypedEmail(String email) {
+        String typed = email.strip();
+        Optional<UserEntity> exact = findByEmail(typed);
+        if (exact.isPresent()) return exact;
+        List<UserEntity> matches = findAllByEmailIgnoreCase(typed);
+        return matches.size() == 1 ? Optional.of(matches.getFirst()) : Optional.empty();
+    }
 }

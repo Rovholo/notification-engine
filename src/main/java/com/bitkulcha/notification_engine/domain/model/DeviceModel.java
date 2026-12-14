@@ -17,6 +17,7 @@ public interface DeviceModel {
     Optional<String> getStatus();
     DeviceSetupStatusEnum getSetupStatus();
     Optional<String> getSecret();
+    Optional<String> getPendingSecret();
     Optional<UUID> getHardwareId();
     Optional<Integer> getChannel();
     Optional<String> getBoardId();
@@ -24,6 +25,11 @@ public interface DeviceModel {
     Optional<Boolean> getNotifyConnection();
     Optional<DeviceConnectionEnum> getConnection();
     Optional<Instant> getLastSeenAt();
+
+    @Value.Default
+    default boolean isBrokerChangePending() {
+        return false;
+    }
 
     default boolean notifiesStatus() {
         return getNotifyStatus().orElse(getType().notifiesByDefault());

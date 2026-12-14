@@ -1,0 +1,509 @@
+openapi: 3.0.3
+info:
+  title: HomeQ Admin Api
+  version: 1.0.0
+  description: >
+    For support staff, not the app. Every endpoint needs a user with the ADMIN role. Responses never include device
+    secrets, so an admin can manage houses without being able to control anyone's devices on their local network.
+
+servers:
+  - url: /api
+
+paths:
+  /admin/houses:
+    get:
+      summary: List every house with its owners, residents and devices
+      operationId: adminListHouses
+      tags: [Admin]
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/AdminHouse'
+        '403':
+          description: The user is not an admin
+
+  /admin/houses/{houseId}:
+    get:
+      summary: Get one house
+      operationId: adminGetHouse
+      tags: [Admin]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/HouseId'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminHouse'
+        '403':
+          description: The user is not an admin
+        '404':
+          description: No such house
+    delete:
+      summary: Delete a house and its devices
+      operationId: adminDeleteHouse
+      tags: [Admin]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/HouseId'
+      responses:
+        '204':
+          description: Deleted
+        '403':
+          description: The user is not an admin
+        '404':
+          description: No such house
+
+  /admin/houses/{houseId}/owners:
+    post:
+      summary: Make a registered user an owner of a house
+      description: A resident of the house is moved to owner.
+      operationId: adminAddOwner
+      tags: [Admin]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/HouseId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AdminAddOwnerRequest'
+      responses:
+        '200':
+          description: The house with its new owner
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminHouse'
+        '403':
+          description: The user is not an admin
+        '404':
+          description: No such house, or no user has that email
+        '409':
+          description: The user already owns the house
+
+  /admin/houses/{houseId}/owners/{userId}:
+    delete:
+      summary: Remove an owner from a house
+      description: >
+        Every secured device gets a pending secret, as when a resident leaves. The last owner can't be removed;
+        delete the house instead.
+      operationId: adminRemoveOwner
+      tags: [Admin]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/HouseId'
+        - $ref: '#/components/parameters/UserId'
+      responses:
+        '204':
+          description: Removed
+        '403':
+          description: The user is not an admin
+        '404':
+          description: No such house, or the user doesn't own it
+        '409':
+          description: The user is the house's last owner
+
+  /admin/houses/{houseId}/residents/{userId}:
+    delete:
+      summary: Remove a resident from a house
+      description: Every secured device gets a pending secret, as when an owner removes a resident.
+      operationId: adminRemoveResident
+      tags: [Admin]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/HouseId'
+        - $ref: '#/components/parameters/UserId'
+      responses:
+        '204':
+          description: Removed
+        '403':
+          description: The user is not an admin
+        '404':
+          description: No such house, or the user doesn't live in it
+
+  /admin/brokers:
+    get:
+      summary: List every broker the service knows, without passwords
+      operationId: adminListBrokers
+      tags: [Admin]
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/AdminBroker'
+        '403':
+          description: The user is not an admin
+    post:
+      summary: Add a broker login, for example one made for a single house
+      operationId: adminCreateBroker
+      tags: [Admin]
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AdminCreateBrokerRequest'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminBroker'
+        '403':
+          description: The user is not an admin
+
+  /admin/houses/{houseId}/broker:
+    put:
+      summary: Start moving a house to another broker
+      description: >
+        Marks every device in the house as waiting. A member's app on the house's local network then moves each
+        device, signed with its secret, so broker logins never travel over MQTT. The house and its apps switch once
+        no device is left waiting; remove devices that can't be reached with adminRemoveDevice. The broker must be on
+        the same server as the default broker, since that is the one the service itself listens to.
+      operationId: adminMoveHouseBroker
+      tags: [Admin]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/HouseId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AdminMoveBrokerRequest'
+      responses:
+        '200':
+          description: The house, with the broker it is moving to
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminHouse'
+        '403':
+          description: The user is not an admin
+        '404':
+          description: No such house or broker
+        '409':
+          description: >
+            The house already uses that broker or is already moving, or the broker is on another server
+
+  /admin/houses/{houseId}/devices/{deviceId}:
+    delete:
+      summary: Remove a device and every other channel on its board
+      description: >
+        For devices nobody can reach, for example ones left waiting for a broker move. An owner can add them again
+        from the app. If the house was only waiting for these devices, it switches to its new broker.
+      operationId: adminRemoveDevice
+      tags: [Admin]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/HouseId'
+        - name: deviceId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '204':
+          description: Removed
+        '403':
+          description: The user is not an admin
+        '404':
+          description: No such house or device
+
+  /admin/users:
+    get:
+      summary: List every user with their roles
+      operationId: adminListUsers
+      tags: [Admin]
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/AdminUser'
+        '403':
+          description: The user is not an admin
+
+  /admin/users/{userId}/roles:
+    put:
+      summary: Replace a user's roles
+      description: >
+        Takes effect on the user's next sign in or token refresh. An admin can't take the ADMIN role away from
+        themselves, so there is always someone left to manage the service.
+      operationId: adminSetRoles
+      tags: [Admin]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/UserId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AdminSetRolesRequest'
+      responses:
+        '200':
+          description: The user with their new roles
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminUser'
+        '403':
+          description: The user is not an admin
+        '404':
+          description: No such user
+        '409':
+          description: The admin tried to take the ADMIN role away from themselves
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  parameters:
+    HouseId:
+      name: houseId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    UserId:
+      name: userId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+
+  schemas:
+    AdminHouse:
+      type: object
+      required:
+        - id
+        - name
+        - owners
+        - residents
+        - devices
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        owners:
+          type: array
+          items:
+            $ref: '#/components/schemas/AdminMember'
+        residents:
+          type: array
+          items:
+            $ref: '#/components/schemas/AdminMember'
+        devices:
+          type: array
+          items:
+            $ref: '#/components/schemas/AdminDevice'
+        broker:
+          $ref: '#/components/schemas/AdminBroker'
+        pendingBroker:
+          $ref: '#/components/schemas/AdminBroker'
+
+    AdminMember:
+      type: object
+      required:
+        - id
+        - name
+        - surname
+        - email
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        surname:
+          type: string
+        email:
+          type: string
+
+    AdminDevice:
+      type: object
+      description: A device without its secrets.
+      required:
+        - id
+        - name
+        - type
+        - setupStatus
+        - secured
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        type:
+          type: string
+          example: GARAGE_DOOR
+        setupStatus:
+          type: string
+          example: ACTIVE
+        status:
+          type: string
+        boardId:
+          type: string
+        connection:
+          type: string
+          example: ONLINE
+        lastSeenAt:
+          type: string
+          format: date-time
+        secured:
+          type: boolean
+          description: Whether the device has a secret for local network control.
+        secretChangePending:
+          type: boolean
+          description: Whether the device is still waiting for a member's app to move it to a new secret.
+        brokerChangePending:
+          type: boolean
+          description: Whether the device is still waiting for a member's app to move it to the house's new broker.
+
+    AdminBroker:
+      type: object
+      description: A broker login, without its password. Missing on a house means the default broker.
+      required:
+        - id
+        - name
+        - server
+        - username
+        - secure
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        server:
+          type: string
+        username:
+          type: string
+        secure:
+          type: boolean
+
+    AdminCreateBrokerRequest:
+      type: object
+      required:
+        - name
+        - server
+        - username
+        - password
+        - secure
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 255
+          pattern: '.*\S.*'
+        server:
+          type: string
+          minLength: 1
+          maxLength: 255
+          pattern: '^\S+$'
+        username:
+          type: string
+          minLength: 1
+          maxLength: 65
+        password:
+          type: string
+          minLength: 1
+          maxLength: 65
+        secure:
+          type: boolean
+
+    AdminMoveBrokerRequest:
+      type: object
+      required:
+        - brokerId
+      properties:
+        brokerId:
+          type: string
+          format: uuid
+
+    AdminUser:
+      type: object
+      required:
+        - id
+        - name
+        - surname
+        - email
+        - roles
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        surname:
+          type: string
+        email:
+          type: string
+        roles:
+          type: array
+          items:
+            $ref: '#/components/schemas/AdminRole'
+
+    AdminRole:
+      type: string
+      enum: [ADMIN]
+
+    AdminAddOwnerRequest:
+      type: object
+      required:
+        - email
+      properties:
+        email:
+          type: string
+          minLength: 3
+          maxLength: 255
+          pattern: '.*\S.*'
+
+    AdminSetRolesRequest:
+      type: object
+      required:
+        - roles
+      properties:
+        roles:
+          type: array
+          uniqueItems: true
+          items:
+            $ref: '#/components/schemas/AdminRole'

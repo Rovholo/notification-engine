@@ -68,6 +68,7 @@ apiSpecs.each { spec ->
 		modelNameSuffix = "Dto"
 		configOptions = [
 				interfaceOnly: "true",
+				useTags: "true",
 				skipDefaultInterface: "true",
 				useJakartaEe: "true"
 		]

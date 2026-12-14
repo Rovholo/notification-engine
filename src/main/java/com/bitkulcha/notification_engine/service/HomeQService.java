@@ -7,9 +7,12 @@ import com.bitkulcha.notification_engine.domain.enums.StatusChangeEnum;
 import com.bitkulcha.notification_engine.domain.mapper.EntityModelMapper;
 import com.bitkulcha.notification_engine.domain.model.DeviceModel;
 import com.bitkulcha.notification_engine.domain.model.HouseModel;
+import com.bitkulcha.notification_engine.domain.model.HouseModelImmtbl;
 import com.bitkulcha.notification_engine.domain.model.UserModel;
+import com.bitkulcha.notification_engine.exception.BrokerMoveConflictException;
 import com.bitkulcha.notification_engine.exception.DeviceIdConflictException;
 import com.bitkulcha.notification_engine.exception.DeviceNotFoundException;
+import com.bitkulcha.notification_engine.exception.DeviceSecretConflictException;
 import com.bitkulcha.notification_engine.exception.HouseAccessDeniedException;
 import com.bitkulcha.notification_engine.exception.HouseMemberConflictException;
 import com.bitkulcha.notification_engine.exception.HouseNotFoundException;
@@ -19,6 +22,7 @@ import com.bitkulcha.notification_engine.exception.UserNotFoundException;
 import com.bitkulcha.notification_engine.repository.DeviceRepository;
 import com.bitkulcha.notification_engine.repository.HouseRepository;
 import com.bitkulcha.notification_engine.repository.UserRepository;
+import com.bitkulcha.notification_engine.repository.entity.BrokerEntity;
 import com.bitkulcha.notification_engine.repository.entity.DeviceEntity;
 import com.bitkulcha.notification_engine.repository.entity.HouseEntity;
 import com.bitkulcha.notification_engine.repository.entity.UserEntity;
@@ -42,20 +46,31 @@ public class HomeQService {
     final DeviceRepository deviceRepository;
 
     static final String OFFLINE = "offline";
+    final DeviceSecretRotation rotation;
+    final HouseBrokerMove brokerMove;
 
     public HomeQService(HouseRepository houseRepository, UserRepository userRepository,
-                        DeviceRepository deviceRepository) {
+                        DeviceRepository deviceRepository, DeviceSecretRotation rotation,
+                        HouseBrokerMove brokerMove) {
         this.houseRepository = houseRepository;
         this.userRepository = userRepository;
         this.deviceRepository = deviceRepository;
+        this.rotation = rotation;
+        this.brokerMove = brokerMove;
     }
 
     @Transactional(readOnly = true)
     public List<HouseModel> getHousesForMember(UUID userId) {
         return houseRepository.findAllByMember(userId).stream()
                 .sorted(Comparator.comparing(HouseEntity::getName))
-                .map(EntityModelMapper::toModel)
+                .map(house -> visibleTo(EntityModelMapper.toModel(house), userId))
                 .toList();
+    }
+
+    /** Residents see who owns the house but not who else lives there. Owners see everyone. */
+    private static HouseModel visibleTo(HouseModel house, UUID userId) {
+        boolean owner = house.getOwners().stream().anyMatch(user -> user.getId().equals(userId));
+        return owner ? house : HouseModelImmtbl.copyOf(house).withResidents(List.of());
     }
 
     @Transactional
@@ -95,7 +110,12 @@ public class HomeQService {
         device.setType(type);
         device.setStatus(status);
         // A retry without a secret, e.g. a device saved while offline, keeps the one the device was set up with.
-        if (secret != null) device.setSecret(secret);
+        if (secret != null) {
+            device.setSecret(secret);
+            device.setPendingSecret(null);
+            device.setRotateAgain(false);
+            brokerMove.waitForMove(house, device);
+        }
         device.setHardwareId(hardwareId);
         device.setChannel(channel);
         if (boardId != null) device.setBoardId(boardId);
@@ -111,6 +131,49 @@ public class HomeQService {
                 .orElseThrow(() -> new DeviceNotFoundException("No such device in this house"));
 
         if (device.getSecret() == null) device.setSecret(secret);
+        return EntityModelMapper.toModel(device);
+    }
+
+    /**
+     * Records that a member's app moved a board to the broker its house is moving to, for every channel on it. The
+     * house switches once no device is left waiting. Confirming the broker the house already uses changes nothing,
+     * so a retry after a lost response is safe.
+     */
+    @Transactional
+    public DeviceModel commitDeviceBroker(UUID userId, UUID houseId, UUID deviceId, UUID brokerId) {
+        HouseEntity house = findHouseAsMember(userId, houseId);
+        DeviceEntity device = findDevice(house, deviceId)
+                .orElseThrow(() -> new DeviceNotFoundException("No such device in this house"));
+
+        BrokerEntity pending = house.getPendingBroker();
+        if (pending != null && pending.getId().equals(brokerId)) {
+            brokerMove.moved(house, device);
+        } else if (house.getBroker() == null || !house.getBroker().getId().equals(brokerId)) {
+            throw new BrokerMoveConflictException("This house isn't moving to that broker");
+        }
+        return EntityModelMapper.toModel(device);
+    }
+
+    /**
+     * Records that a board now uses its pending secret, for every channel on it. Confirming the secret a board
+     * already uses changes nothing, so a retry after a lost response is safe.
+     */
+    @Transactional
+    public DeviceModel commitDeviceSecret(UUID userId, UUID houseId, UUID deviceId, String secret) {
+        HouseEntity house = findHouseAsMember(userId, houseId);
+        DeviceEntity device = findDevice(house, deviceId)
+                .orElseThrow(() -> new DeviceNotFoundException("No such device in this house"));
+
+        if (secret.equals(device.getSecret())) return EntityModelMapper.toModel(device);
+        if (!secret.equals(device.getPendingSecret())) {
+            throw new DeviceSecretConflictException("That is not the secret this device is moving to");
+        }
+        String next = device.isRotateAgain() ? rotation.newSecret() : null;
+        for (DeviceEntity channel : house.boardOf(device)) {
+            channel.setSecret(secret);
+            channel.setPendingSecret(next);
+            channel.setRotateAgain(false);
+        }
         return EntityModelMapper.toModel(device);
     }
 
@@ -156,7 +219,7 @@ public class HomeQService {
     @Transactional
     public UserModel addResident(UUID userId, UUID houseId, String email) {
         HouseEntity house = findHouseAsOwner(userId, houseId, "Only owners can add residents to a house");
-        UserEntity resident = findUserByEmail(email.strip())
+        UserEntity resident = userRepository.findByTypedEmail(email)
                 .orElseThrow(() -> new UserNotFoundException("No user has that email"));
         if (isMember(house, resident.getId())) {
             throw new HouseMemberConflictException("That user already belongs to this house");
@@ -171,6 +234,18 @@ public class HomeQService {
         if (!house.getResidents().removeIf(resident -> resident.getId().equals(residentId))) {
             throw new UserNotFoundException("No such resident in this house");
         }
+        rotation.rotate(house);
+    }
+
+    /** A resident leaves a house. Owners can't, so a house always keeps an owner; an admin can remove one. */
+    @Transactional
+    public void leaveHouse(UUID userId, UUID houseId) {
+        HouseEntity house = findHouseAsMember(userId, houseId);
+        if (containsUser(house.getOwners(), userId)) {
+            throw new HouseAccessDeniedException("Owners can't leave a house");
+        }
+        house.getResidents().removeIf(resident -> resident.getId().equals(userId));
+        rotation.rotate(house);
     }
 
     @Transactional
@@ -238,19 +313,15 @@ public class HomeQService {
         return house.getDevices().stream().filter(d -> d.getId().equals(deviceId)).findFirst();
     }
 
-    // Emails are stored as typed, so an exact match wins and otherwise a single case-insensitive match is used.
-    private Optional<UserEntity> findUserByEmail(String email) {
-        Optional<UserEntity> exact = userRepository.findByEmail(email);
-        if (exact.isPresent()) return exact;
-        List<UserEntity> matches = userRepository.findAllByEmailIgnoreCase(email);
-        return matches.size() == 1 ? Optional.of(matches.getFirst()) : Optional.empty();
-    }
-
-    private HouseEntity findHouseAsOwner(UUID userId, UUID houseId, String notOwnerMessage) {
-        HouseEntity house = houseRepository.findById(houseId)
+    private HouseEntity findHouseAsMember(UUID userId, UUID houseId) {
+        return houseRepository.findById(houseId)
                 .filter(h -> isMember(h, userId))
                 // Non-members get the same 404 as a missing house so house ids can't be probed.
                 .orElseThrow(() -> new HouseNotFoundException("No such house"));
+    }
+
+    private HouseEntity findHouseAsOwner(UUID userId, UUID houseId, String notOwnerMessage) {
+        HouseEntity house = findHouseAsMember(userId, houseId);
         if (!containsUser(house.getOwners(), userId)) {
             throw new HouseAccessDeniedException(notOwnerMessage);
         }

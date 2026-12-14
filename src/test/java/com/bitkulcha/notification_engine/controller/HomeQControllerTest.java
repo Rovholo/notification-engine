@@ -10,6 +10,7 @@ import com.bitkulcha.notification_engine.domain.model.UserModel;
 import com.bitkulcha.notification_engine.domain.model.UserModelImmtbl;
 import com.bitkulcha.notification_engine.model.AddResidentRequestDto;
 import com.bitkulcha.notification_engine.model.ClaimDeviceSecretRequestDto;
+import com.bitkulcha.notification_engine.model.CommitDeviceSecretRequestDto;
 import com.bitkulcha.notification_engine.model.CreateDeviceRequestDto;
 import com.bitkulcha.notification_engine.model.CreateHouseRequestDto;
 import com.bitkulcha.notification_engine.model.DeviceDto;
@@ -217,6 +218,22 @@ class HomeQControllerTest {
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
         assertThat(response.getBody().getSecret()).isEqualTo("e".repeat(64));
+    }
+
+    @Test
+    void commitDeviceSecret_returnsTheDeviceWithItsSecretAndNextPendingSecret() {
+        UUID userId = authenticate();
+        UUID houseId = UUID.randomUUID();
+        DeviceModel gate = DeviceModelImmtbl.copyOf(device("Gate", DeviceTypeEnum.GARAGE_DOOR, null,
+                DeviceSetupStatusEnum.ACTIVE)).withSecret("e".repeat(64)).withPendingSecret("d".repeat(64));
+        when(homeQService.commitDeviceSecret(userId, houseId, gate.getId(), "e".repeat(64))).thenReturn(gate);
+
+        ResponseEntity<DeviceDto> response = homeQController.commitDeviceSecret(houseId, gate.getId(),
+                new CommitDeviceSecretRequestDto("e".repeat(64)));
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(response.getBody().getSecret()).isEqualTo("e".repeat(64));
+        assertThat(response.getBody().getPendingSecret()).isEqualTo("d".repeat(64));
     }
 
     @Test

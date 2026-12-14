@@ -12,6 +12,7 @@ paths:
       summary: Get an MQTT broker by name, or the default broker set by mqtt.broker-name when no name is given
       description: Names are not unique; if several brokers share a name the oldest is returned.
       operationId: getBroker
+      tags: [Broker]
       security:
         - bearerAuth: []
       parameters:

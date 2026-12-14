@@ -36,3 +36,5 @@ springdoc:
         url: /swagger/homeQApi.yaml
       - name: Notifications API
         url: /swagger/notificationsApi.yaml
+      - name: Admin API
+        url: /swagger/adminApi.yaml

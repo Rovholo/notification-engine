@@ -4,11 +4,14 @@ package com.bitkulcha.notification_engine.controller;
 import com.bitkulcha.notification_engine.api.HomeqApi;
 import com.bitkulcha.notification_engine.domain.enums.DeviceSetupStatusEnum;
 import com.bitkulcha.notification_engine.domain.enums.DeviceTypeEnum;
+import com.bitkulcha.notification_engine.domain.model.BrokerModel;
 import com.bitkulcha.notification_engine.domain.model.DeviceModel;
 import com.bitkulcha.notification_engine.domain.model.HouseModel;
 import com.bitkulcha.notification_engine.domain.model.UserModel;
 import com.bitkulcha.notification_engine.model.AddResidentRequestDto;
 import com.bitkulcha.notification_engine.model.ClaimDeviceSecretRequestDto;
+import com.bitkulcha.notification_engine.model.CommitDeviceBrokerRequestDto;
+import com.bitkulcha.notification_engine.model.CommitDeviceSecretRequestDto;
 import com.bitkulcha.notification_engine.model.CreateDeviceRequestDto;
 import com.bitkulcha.notification_engine.model.CreateHouseRequestDto;
 import com.bitkulcha.notification_engine.model.DeviceConnectionDto;
@@ -16,6 +19,7 @@ import com.bitkulcha.notification_engine.model.DeviceDto;
 import com.bitkulcha.notification_engine.model.DeviceSetupStatusDto;
 import com.bitkulcha.notification_engine.model.DeviceTypeDto;
 import com.bitkulcha.notification_engine.model.HouseDetailsDto;
+import com.bitkulcha.notification_engine.model.HouseBrokerDto;
 import com.bitkulcha.notification_engine.model.HouseMemberDto;
 import com.bitkulcha.notification_engine.model.UpdateDeviceRequestDto;
 import com.bitkulcha.notification_engine.service.DeviceOwnerService;
@@ -85,6 +89,22 @@ public class HomeQController implements HomeqApi {
     }
 
     @Override
+    public ResponseEntity<DeviceDto> commitDeviceSecret(UUID houseId, UUID deviceId,
+                                                        CommitDeviceSecretRequestDto commitDeviceSecretRequest) {
+        DeviceModel device = homeQService.commitDeviceSecret(currentUserId(), houseId, deviceId,
+                commitDeviceSecretRequest.getSecret());
+        return ResponseEntity.ok(toDevice(device));
+    }
+
+    @Override
+    public ResponseEntity<DeviceDto> commitDeviceBroker(UUID houseId, UUID deviceId,
+                                                        CommitDeviceBrokerRequestDto commitDeviceBrokerRequest) {
+        DeviceModel device = homeQService.commitDeviceBroker(currentUserId(), houseId, deviceId,
+                commitDeviceBrokerRequest.getBrokerId());
+        return ResponseEntity.ok(toDevice(device));
+    }
+
+    @Override
     public ResponseEntity<HouseMemberDto> addResident(UUID houseId, AddResidentRequestDto addResidentRequest) {
         UserModel resident = homeQService.addResident(currentUserId(), houseId, addResidentRequest.getEmail());
         return ResponseEntity.status(HttpStatus.CREATED).body(toHouseMember(resident));
@@ -93,6 +113,12 @@ public class HomeQController implements HomeqApi {
     @Override
     public ResponseEntity<Void> removeResident(UUID houseId, UUID userId) {
         homeQService.removeResident(currentUserId(), houseId, userId);
+        return ResponseEntity.noContent().build();
+    }
+
+    @Override
+    public ResponseEntity<Void> leaveHouse(UUID houseId) {
+        homeQService.leaveHouse(currentUserId(), houseId);
         return ResponseEntity.noContent().build();
     }
 
@@ -106,7 +132,14 @@ public class HomeQController implements HomeqApi {
                 house.getName(),
                 house.getOwners().stream().map(HomeQController::toHouseMember).toList(),
                 house.getResidents().stream().map(HomeQController::toHouseMember).toList(),
-                house.getDevices().stream().map(HomeQController::toDevice).toList());
+                house.getDevices().stream().map(HomeQController::toDevice).toList())
+                .broker(house.getBroker().map(HomeQController::toHouseBroker).orElse(null))
+                .pendingBroker(house.getPendingBroker().map(HomeQController::toHouseBroker).orElse(null));
+    }
+
+    private static HouseBrokerDto toHouseBroker(BrokerModel broker) {
+        return new HouseBrokerDto(broker.getId().toString(), broker.getServer(), broker.getUsername(),
+                broker.getPassword(), broker.isSecure());
     }
 
     private static HouseMemberDto toHouseMember(UserModel user) {
@@ -118,6 +151,8 @@ public class HomeQController implements HomeqApi {
                 DeviceSetupStatusDto.fromValue(device.getSetupStatus().name()))
                 .status(device.getStatus().orElse(null))
                 .secret(device.getSecret().orElse(null))
+                .pendingSecret(device.getPendingSecret().orElse(null))
+                .brokerChangePending(device.isBrokerChangePending())
                 .hardwareId(device.getHardwareId().map(UUID::toString).orElse(null))
                 .channel(device.getChannel().orElse(null))
                 .boardId(device.getBoardId().orElse(null))

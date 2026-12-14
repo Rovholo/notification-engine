@@ -3,6 +3,7 @@ package com.bitkulcha.notification_engine.domain.model;
 import org.immutables.value.Value;
 
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 @Value.Immutable
@@ -12,4 +13,5 @@ public interface UserModel {
     String getSurname();
     String getEmail();
     Optional<String> getCell();
+    Set<Role> getRoles();
 }

@@ -33,6 +33,7 @@ public final class EntityModelMapper {
                 .surname(user.getSurname())
                 .email(user.getEmail())
                 .cell(Optional.ofNullable(user.getCell()))
+                .roles(user.getRoles())
                 .build();
     }
 
@@ -51,6 +52,8 @@ public final class EntityModelMapper {
                 .status(Optional.ofNullable(device.getStatus()))
                 .setupStatus(device.getSetupStatus())
                 .secret(Optional.ofNullable(device.getSecret()))
+                .pendingSecret(Optional.ofNullable(device.getPendingSecret()))
+                .isBrokerChangePending(device.isBrokerChangePending())
                 .hardwareId(Optional.ofNullable(device.getHardwareId()))
                 .channel(Optional.ofNullable(device.getChannel()))
                 .boardId(Optional.ofNullable(device.getBoardId()))
@@ -71,6 +74,8 @@ public final class EntityModelMapper {
                         .sorted(Comparator.comparing(DeviceEntity::getName))
                         .map(EntityModelMapper::toModel)
                         .toList())
+                .broker(Optional.ofNullable(house.getBroker()).map(EntityModelMapper::toModel))
+                .pendingBroker(Optional.ofNullable(house.getPendingBroker()).map(EntityModelMapper::toModel))
                 .build();
     }
 
