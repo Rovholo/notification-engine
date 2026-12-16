@@ -6,7 +6,6 @@ import com.bitkulcha.notification_engine.domain.enums.DeviceTypeEnum;
 import com.github.f4b6a3.uuid.UuidCreator;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
-import jakarta.persistence.EntityListeners;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
 import jakarta.persistence.FetchType;
@@ -18,8 +17,6 @@ import lombok.Getter;
 import lombok.Setter;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
-import org.springframework.data.annotation.LastModifiedBy;
-import org.springframework.data.jpa.domain.support.AuditingEntityListener;
 
 import java.time.Instant;
 import java.util.UUID;
@@ -28,8 +25,7 @@ import java.util.UUID;
 @Setter
 @Entity
 @Table(name = "devices")
-@EntityListeners(AuditingEntityListener.class)
-public class DeviceEntity {
+public class DeviceEntity extends AuditedEntity {
 
     @Id
     @JdbcTypeCode(SqlTypes.VARCHAR)
@@ -92,11 +88,6 @@ public class DeviceEntity {
     @JdbcTypeCode(SqlTypes.TIMESTAMP)
     @Column(name = "last_seen_at")
     private Instant lastSeenAt;
-
-    @LastModifiedBy
-    @JdbcTypeCode(SqlTypes.VARCHAR)
-    @Column(name = "updated_by", length = 36)
-    private UUID updatedBy;
 
     /** The id shared by every channel of a board: the first channel's id, or the device's own for one channel. */
     public UUID boardKey() {

@@ -12,7 +12,7 @@ import java.util.UUID;
 @Setter
 @Entity
 @Table(name = "user_firebase_auth")
-public class UserFirebaseAuthEntity {
+public class UserFirebaseAuthEntity extends AuditedEntity {
 
     @Id
     @JdbcTypeCode(SqlTypes.VARCHAR)

@@ -5,6 +5,8 @@ import com.bitkulcha.notification_engine.api.HomeqApi;
 import com.bitkulcha.notification_engine.domain.enums.DeviceSetupStatusEnum;
 import com.bitkulcha.notification_engine.domain.enums.DeviceTypeEnum;
 import com.bitkulcha.notification_engine.domain.enums.HouseFeatureEnum;
+import com.bitkulcha.notification_engine.domain.model.AddressModel;
+import com.bitkulcha.notification_engine.domain.model.AddressModelImmtbl;
 import com.bitkulcha.notification_engine.domain.model.AnnouncementModel;
 import com.bitkulcha.notification_engine.domain.model.BrokerModel;
 import com.bitkulcha.notification_engine.domain.model.DeviceModel;
@@ -22,9 +24,11 @@ import com.bitkulcha.notification_engine.model.DeviceConnectionDto;
 import com.bitkulcha.notification_engine.model.DeviceDto;
 import com.bitkulcha.notification_engine.model.DeviceSetupStatusDto;
 import com.bitkulcha.notification_engine.model.DeviceTypeDto;
+import com.bitkulcha.notification_engine.model.HouseAddressDto;
 import com.bitkulcha.notification_engine.model.HouseBrokerDto;
 import com.bitkulcha.notification_engine.model.HouseDetailsDto;
 import com.bitkulcha.notification_engine.model.HouseMemberDto;
+import com.bitkulcha.notification_engine.model.InstallationStatusDto;
 import com.bitkulcha.notification_engine.model.UpdateDeviceRequestDto;
 import com.bitkulcha.notification_engine.service.AnnouncementService;
 import com.bitkulcha.notification_engine.service.DeviceOwnerService;
@@ -38,6 +42,7 @@ import org.springframework.web.bind.annotation.RestController;
 import java.time.ZoneOffset;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
@@ -59,6 +64,12 @@ public class HomeQController implements HomeqApi {
     }
 
     @Override
+    public ResponseEntity<HouseDetailsDto> updateHouse(UUID houseId, CreateHouseRequestDto request) {
+        return ResponseEntity.ok(toHouseDetails(homeQService.updateHouse(currentUserId(), houseId, request.getName(),
+                toAddress(request.getAddress()), request.getContactNumber())));
+    }
+
+    @Override
     public ResponseEntity<AnnouncementDto> getAnnouncement() {
         return announcementService.current()
                 .map(announcement -> ResponseEntity.ok(toAnnouncement(announcement)))
@@ -75,7 +86,8 @@ public class HomeQController implements HomeqApi {
 
     @Override
     public ResponseEntity<HouseDetailsDto> createHouse(CreateHouseRequestDto createHouseRequest) {
-        HouseModel house = homeQService.createHouse(currentUserId(), createHouseRequest.getName());
+        HouseModel house = homeQService.createHouse(currentUserId(), createHouseRequest.getName(),
+                toAddress(createHouseRequest.getAddress()), createHouseRequest.getContactNumber());
         return ResponseEntity.status(HttpStatus.CREATED).body(toHouseDetails(house));
     }
 
@@ -155,6 +167,21 @@ public class HomeQController implements HomeqApi {
         return (UUID) SecurityContextHolder.getContext().getAuthentication().getPrincipal();
     }
 
+    private static AddressModel toAddress(HouseAddressDto address) {
+        return AddressModelImmtbl.builder()
+                .line1(address.getLine1())
+                .line2(Optional.ofNullable(address.getLine2()))
+                .suburb(address.getSuburb())
+                .city(address.getCity())
+                .postalCode(address.getPostalCode())
+                .build();
+    }
+
+    private static HouseAddressDto toAddressDto(AddressModel address) {
+        return new HouseAddressDto(address.getLine1(), address.getSuburb(), address.getCity(), address.getPostalCode())
+                .line2(address.getLine2().orElse(null));
+    }
+
     private static AnnouncementDto toAnnouncement(AnnouncementModel announcement) {
         return new AnnouncementDto(announcement.getId().toString(), announcement.getMessage(),
                 announcement.getCreatedAt().atOffset(ZoneOffset.UTC));
@@ -176,7 +203,11 @@ public class HomeQController implements HomeqApi {
                 .maxResidents(limits.maxResidents(house))
                 .suspended(house.isSuspended())
                 .suspensionMessage(house.getSuspensionMessage().orElse(null))
-                .paymentNotice(house.getPaymentNoticeMessage().orElse(null));
+                .paymentNotice(house.getPaymentNoticeMessage().orElse(null))
+                .address(house.getAddress().map(HomeQController::toAddressDto).orElse(null))
+                .contactNumber(house.getContactNumber().orElse(null))
+                .installationStatus(InstallationStatusDto.fromValue(house.getInstallationStatus().name()))
+                .installationScheduledFor(house.getInstallationScheduledFor().orElse(null));
     }
 
     private static HouseBrokerDto toHouseBroker(BrokerModel broker) {

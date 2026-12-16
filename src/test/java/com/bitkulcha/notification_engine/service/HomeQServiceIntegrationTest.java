@@ -31,6 +31,8 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.UUID;
 
+import static com.bitkulcha.notification_engine.HouseFixtures.ADDRESS;
+import static com.bitkulcha.notification_engine.HouseFixtures.CONTACT;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -43,7 +45,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
         "spring.datasource.password="
 })
 @Import({HomeQService.class, DeviceSecretRotation.class, HouseBrokerMove.class, HouseHomeAssistantSwitch.class,
-        HouseLimits.class})
+        HouseCreator.class, HouseLimits.class})
 class HomeQServiceIntegrationTest {
 
     @Autowired
@@ -59,7 +61,7 @@ class HomeQServiceIntegrationTest {
     void createHouseThenAddDevices_isReturnedByGetHousesForMember() {
         UUID aliceId = userRepository.save(newUser("Alice")).getId();
 
-        HouseModel house = homeQService.createHouse(aliceId, "Greenwood Manor");
+        HouseModel house = homeQService.createHouse(aliceId, "Greenwood Manor", ADDRESS, CONTACT);
         DeviceModel garage = homeQService.addDevice(aliceId, house.getId(), null, "Garage", DeviceTypeEnum.GARAGE_DOOR, "closed", null, null, null, null, null);
         homeQService.addDevice(aliceId, house.getId(), null, "Porch light", DeviceTypeEnum.LIGHT, null, null, null, null, null, null);
         entityManager.flush();
@@ -83,7 +85,7 @@ class HomeQServiceIntegrationTest {
     @Test
     void updateDevice_persistsSetupStatus() {
         UUID aliceId = userRepository.save(newUser("Alice")).getId();
-        HouseModel house = homeQService.createHouse(aliceId, "Greenwood Manor");
+        HouseModel house = homeQService.createHouse(aliceId, "Greenwood Manor", ADDRESS, CONTACT);
         DeviceModel garage = homeQService.addDevice(aliceId, house.getId(), null, "Garage", DeviceTypeEnum.GARAGE_DOOR, "closed", null, null, null, null, null);
         entityManager.flush();
         entityManager.clear();
@@ -102,7 +104,7 @@ class HomeQServiceIntegrationTest {
     @Test
     void addDevice_withId_thenRetryWithSameId_persistsOneDevice() {
         UUID aliceId = userRepository.save(newUser("Alice")).getId();
-        HouseModel house = homeQService.createHouse(aliceId, "Greenwood Manor");
+        HouseModel house = homeQService.createHouse(aliceId, "Greenwood Manor", ADDRESS, CONTACT);
         UUID deviceId = UuidCreator.getTimeOrderedEpoch();
         homeQService.addDevice(aliceId, house.getId(), deviceId, "Garage", DeviceTypeEnum.GARAGE_DOOR, null,
                 DeviceSetupStatusEnum.ACTIVE, null, null, null, null);
@@ -124,7 +126,7 @@ class HomeQServiceIntegrationTest {
     @Test
     void addDevice_retryWithoutSecret_keepsTheSecretTheDeviceWasSetUpWith() {
         UUID aliceId = userRepository.save(newUser("Alice")).getId();
-        HouseModel house = homeQService.createHouse(aliceId, "Greenwood Manor");
+        HouseModel house = homeQService.createHouse(aliceId, "Greenwood Manor", ADDRESS, CONTACT);
         UUID deviceId = UuidCreator.getTimeOrderedEpoch();
         String secret = "a".repeat(64);
         homeQService.addDevice(aliceId, house.getId(), deviceId, "Garage", DeviceTypeEnum.GARAGE_DOOR, null,
@@ -144,7 +146,7 @@ class HomeQServiceIntegrationTest {
     @Test
     void claimDeviceSecret_setsTheFirstSecretAndKeepsItForLaterClaims() {
         UUID aliceId = userRepository.save(newUser("Alice")).getId();
-        HouseModel house = homeQService.createHouse(aliceId, "Greenwood Manor");
+        HouseModel house = homeQService.createHouse(aliceId, "Greenwood Manor", ADDRESS, CONTACT);
         UUID deviceId = UuidCreator.getTimeOrderedEpoch();
         homeQService.addDevice(aliceId, house.getId(), deviceId, "Garage", DeviceTypeEnum.GARAGE_DOOR, null,
                 DeviceSetupStatusEnum.ACTIVE, null, null, null, null);
@@ -164,7 +166,7 @@ class HomeQServiceIntegrationTest {
     void addResident_byEmailIgnoringCaseAndSpaces_givesThemTheHouseAndItsSecrets() {
         UUID aliceId = userRepository.save(newUser("Alice")).getId();
         UUID charlieId = userRepository.save(newUser("Charlie")).getId();
-        HouseModel house = homeQService.createHouse(aliceId, "Greenwood Manor");
+        HouseModel house = homeQService.createHouse(aliceId, "Greenwood Manor", ADDRESS, CONTACT);
         homeQService.addDevice(aliceId, house.getId(), null, "Garage", DeviceTypeEnum.GARAGE_DOOR, null,
                 DeviceSetupStatusEnum.ACTIVE, "a".repeat(64), null, null, null);
         entityManager.flush();
@@ -188,7 +190,7 @@ class HomeQServiceIntegrationTest {
         UUID aliceId = userRepository.save(newUser("Alice")).getId();
         UUID charlieId = userRepository.save(newUser("Charlie")).getId();
         userRepository.save(newUser("Dana"));
-        HouseModel house = homeQService.createHouse(aliceId, "Greenwood Manor");
+        HouseModel house = homeQService.createHouse(aliceId, "Greenwood Manor", ADDRESS, CONTACT);
         homeQService.addResident(aliceId, house.getId(), "charlie@example.com");
         entityManager.flush();
         entityManager.clear();
@@ -207,7 +209,7 @@ class HomeQServiceIntegrationTest {
     void removeResident_takesTheHouseAwayFromThem() {
         UUID aliceId = userRepository.save(newUser("Alice")).getId();
         UUID charlieId = userRepository.save(newUser("Charlie")).getId();
-        HouseModel house = homeQService.createHouse(aliceId, "Greenwood Manor");
+        HouseModel house = homeQService.createHouse(aliceId, "Greenwood Manor", ADDRESS, CONTACT);
         homeQService.addResident(aliceId, house.getId(), "charlie@example.com");
         entityManager.flush();
         entityManager.clear();
@@ -232,7 +234,7 @@ class HomeQServiceIntegrationTest {
         UUID bobId = userRepository.save(newUser("Bob")).getId();
         UUID charlieId = userRepository.save(newUser("Charlie")).getId();
         userRepository.save(newUser("Dana"));
-        HouseModel house = homeQService.createHouse(aliceId, "Greenwood Manor");
+        HouseModel house = homeQService.createHouse(aliceId, "Greenwood Manor", ADDRESS, CONTACT);
         homeQService.addResident(aliceId, house.getId(), "charlie@example.com");
         homeQService.addResident(aliceId, house.getId(), "dana@example.com");
         entityManager.find(HouseEntity.class, house.getId()).getOwners().add(userRepository.findById(bobId).orElseThrow());
@@ -253,7 +255,7 @@ class HomeQServiceIntegrationTest {
         UUID aliceId = userRepository.save(newUser("Alice")).getId();
         UUID charlieId = userRepository.save(newUser("Charlie")).getId();
         UUID danaId = userRepository.save(newUser("Dana")).getId();
-        HouseModel house = homeQService.createHouse(aliceId, "Greenwood Manor");
+        HouseModel house = homeQService.createHouse(aliceId, "Greenwood Manor", ADDRESS, CONTACT);
         UUID garageId = UuidCreator.getTimeOrderedEpoch();
         homeQService.addDevice(aliceId, house.getId(), garageId, "Garage", DeviceTypeEnum.GARAGE_DOOR, null,
                 DeviceSetupStatusEnum.ACTIVE, "a".repeat(64), null, null, null);
@@ -279,7 +281,7 @@ class HomeQServiceIntegrationTest {
     void removeResident_givesEachSecuredBoardOnePendingSecret() {
         UUID aliceId = userRepository.save(newUser("Alice")).getId();
         UUID charlieId = userRepository.save(newUser("Charlie")).getId();
-        HouseModel house = homeQService.createHouse(aliceId, "Greenwood Manor");
+        HouseModel house = homeQService.createHouse(aliceId, "Greenwood Manor", ADDRESS, CONTACT);
         UUID garageId = UuidCreator.getTimeOrderedEpoch();
         UUID lightId = UuidCreator.getTimeOrderedEpoch();
         UUID porchId = UuidCreator.getTimeOrderedEpoch();
@@ -314,7 +316,7 @@ class HomeQServiceIntegrationTest {
         UUID aliceId = userRepository.save(newUser("Alice")).getId();
         UUID charlieId = userRepository.save(newUser("Charlie")).getId();
         UUID danaId = userRepository.save(newUser("Dana")).getId();
-        HouseModel house = homeQService.createHouse(aliceId, "Greenwood Manor");
+        HouseModel house = homeQService.createHouse(aliceId, "Greenwood Manor", ADDRESS, CONTACT);
         UUID garageId = UuidCreator.getTimeOrderedEpoch();
         UUID lightId = UuidCreator.getTimeOrderedEpoch();
         homeQService.addDevice(aliceId, house.getId(), garageId, "Garage", DeviceTypeEnum.GARAGE_DOOR, null,
@@ -352,7 +354,7 @@ class HomeQServiceIntegrationTest {
         UUID aliceId = userRepository.save(newUser("Alice")).getId();
         UUID charlieId = userRepository.save(newUser("Charlie")).getId();
         UUID danaId = userRepository.save(newUser("Dana")).getId();
-        HouseModel house = homeQService.createHouse(aliceId, "Greenwood Manor");
+        HouseModel house = homeQService.createHouse(aliceId, "Greenwood Manor", ADDRESS, CONTACT);
         UUID garageId = UuidCreator.getTimeOrderedEpoch();
         homeQService.addDevice(aliceId, house.getId(), garageId, "Garage", DeviceTypeEnum.GARAGE_DOOR, null,
                 DeviceSetupStatusEnum.ACTIVE, "a".repeat(64), null, null, null);
@@ -378,7 +380,7 @@ class HomeQServiceIntegrationTest {
     void addDevice_withANewSecret_dropsAWaitingChange() {
         UUID aliceId = userRepository.save(newUser("Alice")).getId();
         UUID charlieId = userRepository.save(newUser("Charlie")).getId();
-        HouseModel house = homeQService.createHouse(aliceId, "Greenwood Manor");
+        HouseModel house = homeQService.createHouse(aliceId, "Greenwood Manor", ADDRESS, CONTACT);
         UUID garageId = UuidCreator.getTimeOrderedEpoch();
         homeQService.addDevice(aliceId, house.getId(), garageId, "Garage", DeviceTypeEnum.GARAGE_DOOR, null,
                 DeviceSetupStatusEnum.ACTIVE, "a".repeat(64), null, null, null);
@@ -405,7 +407,7 @@ class HomeQServiceIntegrationTest {
     @Test
     void recordStatus_tellsFirstChangedAndRepeatedStatuses() {
         UUID aliceId = userRepository.save(newUser("Alice")).getId();
-        HouseModel house = homeQService.createHouse(aliceId, "Greenwood Manor");
+        HouseModel house = homeQService.createHouse(aliceId, "Greenwood Manor", ADDRESS, CONTACT);
         UUID garage = homeQService.addDevice(aliceId, house.getId(), null, "Garage", DeviceTypeEnum.GARAGE_DOOR,
                 "offline", null, null, null, null, null).getId();
         UUID light = homeQService.addDevice(aliceId, house.getId(), null, "Porch light", DeviceTypeEnum.LIGHT,
@@ -428,7 +430,7 @@ class HomeQServiceIntegrationTest {
     @Test
     void addDevice_storesALongShellyBoardId() {
         UUID aliceId = userRepository.save(newUser("Alice")).getId();
-        HouseModel house = homeQService.createHouse(aliceId, "Greenwood Manor");
+        HouseModel house = homeQService.createHouse(aliceId, "Greenwood Manor", ADDRESS, CONTACT);
         String board = "shelly:shellyplus2pm-aabbccddeeff";
         homeQService.addDevice(aliceId, house.getId(), null, "Porch", DeviceTypeEnum.LIGHT, null, null, null, null,
                 null, board);
@@ -442,7 +444,7 @@ class HomeQServiceIntegrationTest {
     @Test
     void markDeviceReset_putsAnActiveDeviceBackToAddedOnce() {
         UUID aliceId = userRepository.save(newUser("Alice")).getId();
-        HouseModel house = homeQService.createHouse(aliceId, "Greenwood Manor");
+        HouseModel house = homeQService.createHouse(aliceId, "Greenwood Manor", ADDRESS, CONTACT);
         UUID garage = homeQService.addDevice(aliceId, house.getId(), null, "Garage", DeviceTypeEnum.GARAGE_DOOR,
                 "closed", DeviceSetupStatusEnum.ACTIVE, null, null, null, null).getId();
         entityManager.flush();
@@ -462,7 +464,7 @@ class HomeQServiceIntegrationTest {
     @Test
     void updateDevice_changesNotificationsOnlyWhenGiven() {
         UUID aliceId = userRepository.save(newUser("Alice")).getId();
-        HouseModel house = homeQService.createHouse(aliceId, "Greenwood Manor");
+        HouseModel house = homeQService.createHouse(aliceId, "Greenwood Manor", ADDRESS, CONTACT);
         DeviceModel light = homeQService.addDevice(aliceId, house.getId(), null, "Porch light", DeviceTypeEnum.LIGHT,
                 null, null, null, null, null, null);
         assertThat(light.notifiesStatus()).isFalse();
@@ -481,7 +483,7 @@ class HomeQServiceIntegrationTest {
     @Test
     void connection_isRecordedForBoardsAndShellys() {
         UUID aliceId = userRepository.save(newUser("Alice")).getId();
-        HouseModel house = homeQService.createHouse(aliceId, "Greenwood Manor");
+        HouseModel house = homeQService.createHouse(aliceId, "Greenwood Manor", ADDRESS, CONTACT);
         UUID first = UuidCreator.getTimeOrderedEpoch();
         UUID second = UuidCreator.getTimeOrderedEpoch();
         UUID shelly = UuidCreator.getTimeOrderedEpoch();

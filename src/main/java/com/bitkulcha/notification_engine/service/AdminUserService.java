@@ -2,6 +2,7 @@ package com.bitkulcha.notification_engine.service;
 
 import com.bitkulcha.notification_engine.domain.mapper.EntityModelMapper;
 import com.bitkulcha.notification_engine.domain.model.HouseModel;
+import com.bitkulcha.notification_engine.domain.model.Role;
 import com.bitkulcha.notification_engine.domain.model.UserModel;
 import com.bitkulcha.notification_engine.exception.RoleConflictException;
 import com.bitkulcha.notification_engine.exception.UserNotFoundException;
@@ -25,9 +26,11 @@ public class AdminUserService {
     private final UserRepository userRepository;
     private final HouseRepository houseRepository;
     private final RefreshTokenService refreshTokenService;
+    private final SuperUserCheck superUserCheck;
 
     public AdminUserService(UserRepository userRepository, HouseRepository houseRepository,
-                            RefreshTokenService refreshTokenService) {
+                            RefreshTokenService refreshTokenService, SuperUserCheck superUserCheck) {
+        this.superUserCheck = superUserCheck;
         this.userRepository = userRepository;
         this.houseRepository = houseRepository;
         this.refreshTokenService = refreshTokenService;
@@ -55,9 +58,11 @@ public class AdminUserService {
                 .toList();
     }
 
+    /** Only a super user can change an admin's or super user's details. */
     @Transactional
-    public UserModel updateUser(UUID userId, String name, String surname, String cell) {
+    public UserModel updateUser(UUID actorId, UUID userId, String name, String surname, String cell) {
         UserEntity user = findUser(userId);
+        protectAdmins(actorId, user);
         user.setName(name.strip());
         user.setSurname(surname.strip());
         user.setCell(cell == null || cell.isBlank() ? null : cell.strip());
@@ -66,11 +71,13 @@ public class AdminUserService {
 
     /**
      * A disabled user can't log in or refresh, and their refresh tokens are revoked at once. An access token they
-     * already have keeps working until it expires. An admin can't disable themselves.
+     * already have keeps working until it expires. An admin can't disable themselves, and only a super user can
+     * disable or enable an admin or super user.
      */
     @Transactional
     public UserModel setDisabled(UUID adminId, UUID userId, boolean disabled) {
         UserEntity user = findUser(userId);
+        protectAdmins(adminId, user);
         if (disabled && user.getId().equals(adminId)) {
             throw new RoleConflictException("You can't disable your own account");
         }
@@ -81,6 +88,12 @@ public class AdminUserService {
             refreshTokenService.revokeAll(userId);
         }
         return EntityModelMapper.toModel(user);
+    }
+
+    private void protectAdmins(UUID actorId, UserEntity user) {
+        boolean privileged = user.getRoles().contains(Role.ADMIN) || user.getRoles().contains(Role.SUPER_USER);
+        if (!privileged || user.getId().equals(actorId)) return;
+        superUserCheck.require(actorId, "Only a super user can change an admin's account");
     }
 
     private UserEntity findUser(UUID userId) {

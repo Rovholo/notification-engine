@@ -1,8 +1,15 @@
 package com.bitkulcha.notification_engine.controller;
 
-import com.bitkulcha.notification_engine.api.AdminApi;
+import com.bitkulcha.notification_engine.api.AdminAnnouncementsApi;
+import com.bitkulcha.notification_engine.api.AdminBrokersApi;
+import com.bitkulcha.notification_engine.api.AdminHousesApi;
+import com.bitkulcha.notification_engine.api.AdminUsersApi;
 import com.bitkulcha.notification_engine.domain.enums.HouseFeatureEnum;
+import com.bitkulcha.notification_engine.domain.enums.InstallationStatusEnum;
+import com.bitkulcha.notification_engine.domain.model.AddressModel;
+import com.bitkulcha.notification_engine.domain.model.AddressModelImmtbl;
 import com.bitkulcha.notification_engine.domain.model.AnnouncementModel;
+import com.bitkulcha.notification_engine.domain.model.BillingAccountModel;
 import com.bitkulcha.notification_engine.domain.model.BrokerModel;
 import com.bitkulcha.notification_engine.domain.model.DeviceModel;
 import com.bitkulcha.notification_engine.domain.model.HouseModel;
@@ -10,6 +17,7 @@ import com.bitkulcha.notification_engine.domain.model.Role;
 import com.bitkulcha.notification_engine.domain.model.UserModel;
 import com.bitkulcha.notification_engine.model.AdminAddOwnerRequestDto;
 import com.bitkulcha.notification_engine.model.AdminAddResidentRequestDto;
+import com.bitkulcha.notification_engine.model.AdminAddressDto;
 import com.bitkulcha.notification_engine.model.AdminBrokerDto;
 import com.bitkulcha.notification_engine.model.AdminCreateBrokerRequestDto;
 import com.bitkulcha.notification_engine.model.AdminCreateHouseRequestDto;
@@ -17,6 +25,7 @@ import com.bitkulcha.notification_engine.model.AdminDeviceDto;
 import com.bitkulcha.notification_engine.model.AdminHouseDto;
 import com.bitkulcha.notification_engine.model.AdminHouseFeatureDto;
 import com.bitkulcha.notification_engine.model.AdminHouseRoleDto;
+import com.bitkulcha.notification_engine.model.AdminInstallationStatusDto;
 import com.bitkulcha.notification_engine.model.AdminMemberDto;
 import com.bitkulcha.notification_engine.model.AdminMoveBrokerRequestDto;
 import com.bitkulcha.notification_engine.model.AdminPaymentNoticeRequestDto;
@@ -26,6 +35,7 @@ import com.bitkulcha.notification_engine.model.AdminSetAnnouncementRequestDto;
 import com.bitkulcha.notification_engine.model.AdminSetDisabledRequestDto;
 import com.bitkulcha.notification_engine.model.AdminSetFeatureRequestDto;
 import com.bitkulcha.notification_engine.model.AdminSetHomeAssistantRequestDto;
+import com.bitkulcha.notification_engine.model.AdminSetInstallationRequestDto;
 import com.bitkulcha.notification_engine.model.AdminSetLimitsRequestDto;
 import com.bitkulcha.notification_engine.model.AdminSetRolesRequestDto;
 import com.bitkulcha.notification_engine.model.AdminSuspendHouseRequestDto;
@@ -40,6 +50,7 @@ import com.bitkulcha.notification_engine.model.HouseFeatureDto;
 import com.bitkulcha.notification_engine.service.AdminService;
 import com.bitkulcha.notification_engine.service.AdminUserService;
 import com.bitkulcha.notification_engine.service.AnnouncementService;
+import com.bitkulcha.notification_engine.service.BillingAccountService;
 import com.bitkulcha.notification_engine.service.HouseLimits;
 import com.bitkulcha.notification_engine.service.PaymentNoticeService;
 import org.springframework.http.HttpStatus;
@@ -50,22 +61,27 @@ import org.springframework.web.bind.annotation.RestController;
 import java.time.ZoneOffset;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Optional;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
 @RestController
-public class AdminController implements AdminApi {
+public class AdminController implements AdminHousesApi, AdminUsersApi, AdminBrokersApi, AdminAnnouncementsApi {
 
     private final AdminService adminService;
     private final AnnouncementService announcementService;
     private final HouseLimits limits;
     private final PaymentNoticeService paymentNoticeService;
     private final AdminUserService adminUserService;
+    private final BillingAccountService billingAccountService;
 
     public AdminController(AdminService adminService, AnnouncementService announcementService, HouseLimits limits,
-                           PaymentNoticeService paymentNoticeService, AdminUserService adminUserService) {
+                           PaymentNoticeService paymentNoticeService, AdminUserService adminUserService,
+                           BillingAccountService billingAccountService) {
         this.adminService = adminService;
+        this.billingAccountService = billingAccountService;
         this.adminUserService = adminUserService;
         this.announcementService = announcementService;
         this.limits = limits;
@@ -136,13 +152,28 @@ public class AdminController implements AdminApi {
 
     @Override
     public ResponseEntity<AdminHouseDto> adminCreateHouse(AdminCreateHouseRequestDto request) {
-        HouseModel house = adminService.createHouse(request.getName(), request.getOwnerEmail());
+        HouseModel house = adminService.createHouse(request.getName(), request.getOwnerEmail(),
+                toAddress(request.getAddress()), request.getContactNumber());
         return ResponseEntity.status(HttpStatus.CREATED).body(toHouse(house));
     }
 
     @Override
     public ResponseEntity<AdminHouseDto> adminRenameHouse(UUID houseId, AdminRenameHouseRequestDto request) {
-        return ResponseEntity.ok(toHouse(adminService.renameHouse(houseId, request.getName())));
+        return ResponseEntity.ok(toHouse(adminService.updateHouse(houseId, request.getName(),
+                request.getAddress() == null ? null : toAddress(request.getAddress()), request.getContactNumber())));
+    }
+
+    @Override
+    public ResponseEntity<List<AdminHouseDto>> adminListInstallations(AdminInstallationStatusDto status) {
+        InstallationStatusEnum wanted = status == null ? null : InstallationStatusEnum.valueOf(status.name());
+        return ResponseEntity.ok(adminService.installations(wanted).stream().map(this::toHouse).toList());
+    }
+
+    @Override
+    public ResponseEntity<AdminHouseDto> adminSetInstallation(UUID houseId, AdminSetInstallationRequestDto request) {
+        return ResponseEntity.ok(toHouse(adminService.setInstallation(houseId,
+                InstallationStatusEnum.valueOf(request.getStatus().name()), request.getScheduledFor(),
+                request.getNote())));
     }
 
     @Override
@@ -169,8 +200,8 @@ public class AdminController implements AdminApi {
 
     @Override
     public ResponseEntity<AdminUserDto> adminUpdateUser(UUID userId, AdminUpdateUserRequestDto request) {
-        return ResponseEntity.ok(toUser(adminUserService.updateUser(userId, request.getName(), request.getSurname(),
-                request.getCell())));
+        return ResponseEntity.ok(toUser(adminUserService.updateUser(currentUserId(), userId, request.getName(),
+                request.getSurname(), request.getCell())));
     }
 
     @Override
@@ -251,6 +282,21 @@ public class AdminController implements AdminApi {
         return (UUID) SecurityContextHolder.getContext().getAuthentication().getPrincipal();
     }
 
+    private static AddressModel toAddress(AdminAddressDto address) {
+        return AddressModelImmtbl.builder()
+                .line1(address.getLine1())
+                .line2(Optional.ofNullable(address.getLine2()))
+                .suburb(address.getSuburb())
+                .city(address.getCity())
+                .postalCode(address.getPostalCode())
+                .build();
+    }
+
+    private static AdminAddressDto toAddressDto(AddressModel address) {
+        return new AdminAddressDto(address.getLine1(), address.getSuburb(), address.getCity(), address.getPostalCode())
+                .line2(address.getLine2().orElse(null));
+    }
+
     private static AnnouncementDto toAnnouncement(AnnouncementModel announcement) {
         return new AnnouncementDto(announcement.getId().toString(), announcement.getMessage(),
                 announcement.getCreatedAt().atOffset(ZoneOffset.UTC));
@@ -278,7 +324,14 @@ public class AdminController implements AdminApi {
                 .suspendedAt(house.getSuspendedAt().map(t -> t.atOffset(ZoneOffset.UTC)).orElse(null))
                 .suspensionMessage(house.getSuspensionMessage().orElse(null))
                 .paymentNoticeAt(house.getPaymentNoticeAt().map(t -> t.atOffset(ZoneOffset.UTC)).orElse(null))
-                .paymentNoticeMessage(house.getPaymentNoticeMessage().orElse(null));
+                .paymentNoticeMessage(house.getPaymentNoticeMessage().orElse(null))
+                .address(house.getAddress().map(AdminController::toAddressDto).orElse(null))
+                .contactNumber(house.getContactNumber().orElse(null))
+                .installationStatus(AdminInstallationStatusDto.fromValue(house.getInstallationStatus().name()))
+                .installationScheduledFor(house.getInstallationScheduledFor().orElse(null))
+                .installationNote(house.getInstallationNote().orElse(null))
+                .updatedBy(house.getUpdatedBy().map(UUID::toString).orElse(null))
+                .updatedAt(house.getUpdatedAt().map(t -> t.atOffset(ZoneOffset.UTC)).orElse(null));
     }
 
     private static AdminBrokerDto toBroker(BrokerModel broker) {
@@ -299,27 +352,37 @@ public class AdminController implements AdminApi {
                 .lastSeenAt(device.getLastSeenAt().map(t -> t.atOffset(ZoneOffset.UTC)).orElse(null))
                 .secretChangePending(device.getPendingSecret().isPresent())
                 .brokerChangePending(device.isBrokerChangePending())
-                .homeAssistantChangePending(device.isHomeAssistantChangePending());
+                .homeAssistantChangePending(device.isHomeAssistantChangePending())
+                .updatedBy(device.getUpdatedBy().map(UUID::toString).orElse(null))
+                .updatedAt(device.getUpdatedAt().map(t -> t.atOffset(ZoneOffset.UTC)).orElse(null));
     }
 
     private AdminUserDetailsDto toUserDetails(UserModel user) {
-        return new AdminUserDetailsDto(toUser(user), adminUserService.housesOf(user.getId()).stream()
-                .map(house -> toUserHouse(house, user.getId()))
+        List<HouseModel> houses = adminUserService.housesOf(user.getId());
+        Map<UUID, BillingAccountModel> accounts =
+                billingAccountService.accountsForHouses(houses.stream().map(HouseModel::getId).toList());
+        return new AdminUserDetailsDto(toUser(user), houses.stream()
+                .map(house -> toUserHouse(house, user.getId(), accounts.get(house.getId())))
                 .toList());
     }
 
-    private static AdminUserHouseDto toUserHouse(HouseModel house, UUID userId) {
+    private static AdminUserHouseDto toUserHouse(HouseModel house, UUID userId, BillingAccountModel account) {
         boolean owner = house.getOwners().stream().anyMatch(o -> o.getId().equals(userId));
         return new AdminUserHouseDto(house.getId().toString(), house.getName(),
                 owner ? AdminHouseRoleDto.OWNER : AdminHouseRoleDto.RESIDENT, house.getDevices().size(),
                 house.isSuspended())
-                .paymentNoticeAt(house.getPaymentNoticeAt().map(t -> t.atOffset(ZoneOffset.UTC)).orElse(null));
+                .paymentNoticeAt(house.getPaymentNoticeAt().map(t -> t.atOffset(ZoneOffset.UTC)).orElse(null))
+                .accountId(account == null ? null : account.getId().toString())
+                .accountNumber(account == null ? null : account.getAccountNumber())
+                .balanceCents(account == null ? null : account.getBalanceCents());
     }
 
     private static AdminUserDto toUser(UserModel user) {
         return new AdminUserDto(user.getId().toString(), user.getName(), user.getSurname(), user.getEmail(),
                 user.getRoles().stream().map(role -> AdminRoleDto.fromValue(role.name())).sorted().toList())
                 .cell(user.getCell().orElse(null))
-                .disabled(user.getDisabledAt().isPresent());
+                .disabled(user.getDisabledAt().isPresent())
+                .updatedBy(user.getUpdatedBy().map(UUID::toString).orElse(null))
+                .updatedAt(user.getUpdatedAt().map(t -> t.atOffset(ZoneOffset.UTC)).orElse(null));
     }
 }

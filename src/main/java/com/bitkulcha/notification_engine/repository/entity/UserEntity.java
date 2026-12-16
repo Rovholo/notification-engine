@@ -6,8 +6,6 @@ import jakarta.persistence.*;
 import lombok.*;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
-import org.springframework.data.annotation.LastModifiedBy;
-import org.springframework.data.jpa.domain.support.AuditingEntityListener;
 
 import java.time.Instant;
 import java.util.HashSet;
@@ -18,8 +16,7 @@ import java.util.UUID;
 @Setter
 @Entity
 @Table(name = "users")
-@EntityListeners(AuditingEntityListener.class)
-public class UserEntity {
+public class UserEntity extends AuditedEntity {
 
     @Id
     @JdbcTypeCode(SqlTypes.VARCHAR)
@@ -40,11 +37,6 @@ public class UserEntity {
 
     @Column(name = "disabled_at")
     private Instant disabledAt;
-
-    @LastModifiedBy
-    @JdbcTypeCode(SqlTypes.VARCHAR)
-    @Column(name = "updated_by", length = 36)
-    private UUID updatedBy;
 
     @ElementCollection(fetch = FetchType.EAGER)
     @CollectionTable(name = "user_role", joinColumns = @JoinColumn(name = "user_id"))

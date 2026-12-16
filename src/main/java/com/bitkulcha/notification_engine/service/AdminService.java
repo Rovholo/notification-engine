@@ -1,7 +1,9 @@
 package com.bitkulcha.notification_engine.service;
 
 import com.bitkulcha.notification_engine.domain.enums.HouseFeatureEnum;
+import com.bitkulcha.notification_engine.domain.enums.InstallationStatusEnum;
 import com.bitkulcha.notification_engine.domain.mapper.EntityModelMapper;
+import com.bitkulcha.notification_engine.domain.model.AddressModel;
 import com.bitkulcha.notification_engine.domain.model.BrokerModel;
 import com.bitkulcha.notification_engine.domain.model.DeviceModel;
 import com.bitkulcha.notification_engine.domain.model.HouseModel;
@@ -26,6 +28,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.Collection;
 import java.util.List;
 import java.util.Set;
@@ -45,11 +48,16 @@ public class AdminService {
     private final DeviceSecretRotation rotation;
     private final HouseBrokerMove brokerMove;
     private final HouseHomeAssistantSwitch homeAssistantSwitch;
+    private final HouseCreator houseCreator;
+    private final SuperUserCheck superUserCheck;
 
     public AdminService(HouseRepository houseRepository, UserRepository userRepository,
                         BrokerRepository brokerRepository, BrokerService brokerService,
                         DeviceSecretRotation rotation, HouseBrokerMove brokerMove,
-                        HouseHomeAssistantSwitch homeAssistantSwitch) {
+                        HouseHomeAssistantSwitch homeAssistantSwitch, HouseCreator houseCreator,
+                        SuperUserCheck superUserCheck) {
+        this.superUserCheck = superUserCheck;
+        this.houseCreator = houseCreator;
         this.houseRepository = houseRepository;
         this.userRepository = userRepository;
         this.brokerRepository = brokerRepository;
@@ -85,24 +93,49 @@ public class AdminService {
         }
         house.getResidents().removeIf(resident -> resident.getId().equals(user.getId()));
         house.getOwners().add(user);
+        house.touch();
         return EntityModelMapper.toModel(house);
     }
 
-    /** Creates a house for a user who can't do it themselves; they own it and see it in the app. */
+    /**
+     * Creates a house for a user who can't do it themselves; they own it, see it in the app and are told a
+     * technician will call. Without a contact number, the owner's cell number is used.
+     */
     @Transactional
-    public HouseModel createHouse(String name, String ownerEmail) {
+    public HouseModel createHouse(String name, String ownerEmail, AddressModel address, String contactNumber) {
         UserEntity owner = userRepository.findByTypedEmail(ownerEmail)
                 .orElseThrow(() -> new UserNotFoundException("No user has that email"));
-        HouseEntity house = new HouseEntity();
-        house.setName(name.strip());
-        house.getOwners().add(owner);
-        return EntityModelMapper.toModel(houseRepository.save(house));
+        return houseCreator.create(owner, name, address, contactNumber);
     }
 
+    /** Changes a house's name, and its address or contact number when given. */
     @Transactional
-    public HouseModel renameHouse(UUID houseId, String name) {
+    public HouseModel updateHouse(UUID houseId, String name, AddressModel address, String contactNumber) {
         HouseEntity house = findHouse(houseId);
         house.setName(name.strip());
+        if (address != null) house.setAddress(EntityModelMapper.toEmbeddable(address));
+        if (contactNumber != null && !contactNumber.isBlank()) house.setContactNumber(contactNumber.strip());
+        return EntityModelMapper.toModel(house);
+    }
+
+    /** Houses waiting for installation, or with the given status, by name. */
+    @Transactional(readOnly = true)
+    public List<HouseModel> installations(InstallationStatusEnum status) {
+        List<InstallationStatusEnum> wanted = status != null ? List.of(status)
+                : List.of(InstallationStatusEnum.REQUESTED, InstallationStatusEnum.SCHEDULED);
+        return houseRepository.findAllByInstallationStatusIn(wanted, BY_NAME).stream()
+                .map(EntityModelMapper::toModel)
+                .toList();
+    }
+
+    /** Records where a house's installation is: a date once it is booked, and a note for the team. */
+    @Transactional
+    public HouseModel setInstallation(UUID houseId, InstallationStatusEnum status, LocalDate scheduledFor,
+                                      String note) {
+        HouseEntity house = findHouse(houseId);
+        house.setInstallationStatus(status);
+        house.setInstallationScheduledFor(scheduledFor);
+        house.setInstallationNote(note == null || note.isBlank() ? null : note.strip());
         return EntityModelMapper.toModel(house);
     }
 
@@ -116,6 +149,7 @@ public class AdminService {
             throw new HouseMemberConflictException("That user already belongs to this house");
         }
         house.getResidents().add(user);
+        house.touch();
         return EntityModelMapper.toModel(house);
     }
 
@@ -148,6 +182,7 @@ public class AdminService {
             throw new HouseMemberConflictException("A house must keep an owner; delete the house instead");
         }
         house.getOwners().removeIf(owner -> owner.getId().equals(userId));
+        house.touch();
         rotation.rotate(house);
     }
 
@@ -157,6 +192,7 @@ public class AdminService {
         if (!house.getResidents().removeIf(resident -> resident.getId().equals(userId))) {
             throw new UserNotFoundException("That user doesn't live in this house");
         }
+        house.touch();
         rotation.rotate(house);
     }
 
@@ -241,6 +277,7 @@ public class AdminService {
         } else {
             house.getFeatures().put(feature, enabled);
         }
+        house.touch();
         return EntityModelMapper.toModel(house);
     }
 
@@ -266,18 +303,24 @@ public class AdminService {
         return userRepository.findAll(BY_EMAIL).stream().map(EntityModelMapper::toModel).toList();
     }
 
-    /** Replaces a user's roles. An admin can't drop their own ADMIN role, so someone can always manage the service. */
+    /**
+     * Replaces a user's roles. Only a super user can, so nobody else can make or unmake an admin. A super user can't
+     * drop their own SUPER_USER role, so there is always one left.
+     */
     @Transactional
-    public UserModel setRoles(UUID adminId, UUID userId, Set<Role> roles) {
+    public UserModel setRoles(UUID actorId, UUID userId, Set<Role> roles) {
+        superUserCheck.require(actorId, "Only a super user can change who is an admin");
         UserEntity user = userRepository.findById(userId)
                 .orElseThrow(() -> new UserNotFoundException("No such user"));
-        if (user.getId().equals(adminId) && !roles.contains(Role.ADMIN)) {
-            throw new RoleConflictException("You can't remove your own admin role");
+        if (user.getId().equals(actorId) && !roles.contains(Role.SUPER_USER)) {
+            throw new RoleConflictException("You can't remove your own super user role");
         }
         user.getRoles().clear();
         user.getRoles().addAll(roles);
+        user.touch();
         return EntityModelMapper.toModel(user);
     }
+
 
     private HouseEntity findHouse(UUID houseId) {
         return houseRepository.findById(houseId).orElseThrow(() -> new HouseNotFoundException("No such house"));

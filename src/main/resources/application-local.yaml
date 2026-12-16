@@ -34,7 +34,7 @@ springdoc:
         url: /swagger/brokerApi.yaml
       - name: HomeQ API
         url: /swagger/homeQApi.yaml
-      - name: Notifications API
-        url: /swagger/notificationsApi.yaml
       - name: Admin API
         url: /swagger/adminApi.yaml
+      - name: Billing Admin API
+        url: /swagger/billingApi.yaml

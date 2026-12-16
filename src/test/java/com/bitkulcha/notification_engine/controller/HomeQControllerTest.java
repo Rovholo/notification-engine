@@ -20,6 +20,7 @@ import com.bitkulcha.notification_engine.model.CreateHouseRequestDto;
 import com.bitkulcha.notification_engine.model.DeviceDto;
 import com.bitkulcha.notification_engine.model.DeviceSetupStatusDto;
 import com.bitkulcha.notification_engine.model.DeviceTypeDto;
+import com.bitkulcha.notification_engine.model.HouseAddressDto;
 import com.bitkulcha.notification_engine.model.HouseDetailsDto;
 import com.bitkulcha.notification_engine.model.HouseMemberDto;
 import com.bitkulcha.notification_engine.model.UpdateDeviceRequestDto;
@@ -45,6 +46,8 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
+import static com.bitkulcha.notification_engine.HouseFixtures.ADDRESS;
+import static com.bitkulcha.notification_engine.HouseFixtures.CONTACT;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
@@ -138,9 +141,10 @@ class HomeQControllerTest {
     void createHouse_createsForCurrentUser_andReturnsCreated() {
         UUID userId = authenticate();
         HouseModel house = HouseModelImmtbl.builder().id(UUID.randomUUID()).name("Greenwood Manor").build();
-        when(homeQService.createHouse(userId, "Greenwood Manor")).thenReturn(house);
+        when(homeQService.createHouse(userId, "Greenwood Manor", ADDRESS, CONTACT)).thenReturn(house);
 
-        ResponseEntity<HouseDetailsDto> response = homeQController.createHouse(new CreateHouseRequestDto("Greenwood Manor"));
+        ResponseEntity<HouseDetailsDto> response = homeQController.createHouse(new CreateHouseRequestDto(
+                "Greenwood Manor", new HouseAddressDto("12 Oak Street", "Gardens", "Cape Town", "8001"), CONTACT));
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CREATED);
         assertThat(response.getBody().getId()).isEqualTo(house.getId().toString());

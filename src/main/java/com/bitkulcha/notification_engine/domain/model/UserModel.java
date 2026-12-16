@@ -16,4 +16,7 @@ public interface UserModel {
     Optional<String> getCell();
     Set<Role> getRoles();
     Optional<Instant> getDisabledAt();
+    /** Who changed it last: empty when the service did, or before this was recorded. */
+    Optional<UUID> getUpdatedBy();
+    Optional<Instant> getUpdatedAt();
 }

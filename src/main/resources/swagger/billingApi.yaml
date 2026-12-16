@@ -1,0 +1,1550 @@
+openapi: 3.0.3
+info:
+  title: HomeQ Billing Admin Api
+  version: 1.0.0
+  description: >
+    Billing for houses paid by bank transfer. Every endpoint needs a user with the ADMIN role. Each house has at most
+    one account, whose number customers use as their EFT reference. Money is in cents (ZAR). Payments are applied to
+    the oldest invoices first.
+
+tags:
+  - name: Billing Plans
+    description: "The named plans houses are billed on."
+  - name: Billing Accounts
+    description: "Accounts, payments, statements and the promotions given to each account."
+  - name: Billing Invoices
+    description: "Invoices, their PDFs and emails, waivers on them, and monthly invoicing."
+  - name: Billing Promotions
+    description: "Promotions, and approving the ones admins give to accounts."
+  - name: Billing Waivers
+    description: "Waivers waiting for a super user, and approving or rejecting them."
+  - name: Billing Bank Statements
+    description: "FNB statement uploads and the lines nobody matched."
+
+servers:
+  - url: /api
+
+paths:
+  /admin/billing/plans:
+    get:
+      summary: List every plan
+      operationId: billingListPlans
+      tags: [Billing Plans]
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: The plans, by name
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/BillingPlan'
+        '403':
+          description: The user is not an admin
+    post:
+      summary: Create a plan
+      operationId: billingCreatePlan
+      tags: [Billing Plans]
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BillingPlanRequest'
+      responses:
+        '201':
+          description: The new plan
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BillingPlan'
+        '403':
+          description: The user is not an admin
+        '409':
+          description: A plan with that name already exists
+
+  /admin/billing/plans/{planId}:
+    put:
+      summary: Change a plan's name, price or whether it is offered
+      description: >
+        A new price applies from the next invoice. An inactive plan can't be given to new accounts, but accounts on
+        it keep being billed.
+      operationId: billingUpdatePlan
+      tags: [Billing Plans]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/PlanId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BillingPlanRequest'
+      responses:
+        '200':
+          description: The plan
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BillingPlan'
+        '403':
+          description: The user is not an admin
+        '404':
+          description: No such plan
+        '409':
+          description: Another plan has that name
+
+  /admin/billing/accounts:
+    get:
+      summary: List every account with its balance
+      operationId: billingListAccounts
+      tags: [Billing Accounts]
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: The accounts, by account number
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/BillingAccount'
+        '403':
+          description: The user is not an admin
+    post:
+      summary: Open an account for a house
+      description: >
+        The account gets the next account number. Its first invoice comes with the next monthly run, or straight away
+        with createInvoiceRun.
+      operationId: billingOpenAccount
+      tags: [Billing Accounts]
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BillingOpenAccountRequest'
+      responses:
+        '201':
+          description: The new account
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BillingAccount'
+        '403':
+          description: The user is not an admin
+        '404':
+          description: No such house or plan
+        '409':
+          description: The house already has an account, or the plan is no longer offered
+
+  /admin/billing/accounts/{accountId}:
+    get:
+      summary: Get an account with its invoices and payments
+      operationId: billingGetAccount
+      tags: [Billing Accounts]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/AccountId'
+      responses:
+        '200':
+          description: The account
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BillingAccountDetails'
+        '403':
+          description: The user is not an admin
+        '404':
+          description: No such account
+    put:
+      summary: Change an account's plan, or close or reopen it
+      description: Fields left out stay as they are. A closed account isn't invoiced.
+      operationId: billingUpdateAccount
+      tags: [Billing Accounts]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/AccountId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BillingUpdateAccountRequest'
+      responses:
+        '200':
+          description: The account
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BillingAccount'
+        '403':
+          description: The user is not an admin
+        '404':
+          description: No such account or plan
+        '409':
+          description: The plan is no longer offered
+
+  /admin/billing/accounts/{accountId}/payments:
+    post:
+      summary: Record a payment by hand
+      operationId: billingRecordPayment
+      tags: [Billing Accounts]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/AccountId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BillingPaymentRequest'
+      responses:
+        '201':
+          description: The payment
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BillingPayment'
+        '403':
+          description: The user is not an admin
+        '404':
+          description: No such account
+        '409':
+          description: The amount isn't more than zero
+
+  /admin/billing/accounts/{accountId}/statement:
+    get:
+      summary: An account's statement between two dates
+      operationId: billingGetStatement
+      tags: [Billing Accounts]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/AccountId'
+        - $ref: '#/components/parameters/From'
+        - $ref: '#/components/parameters/To'
+      responses:
+        '200':
+          description: The statement
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BillingStatement'
+        '403':
+          description: The user is not an admin
+        '404':
+          description: No such account
+        '409':
+          description: The end is before the start
+
+  /admin/billing/accounts/{accountId}/statement/pdf:
+    get:
+      summary: An account's statement between two dates, as a PDF
+      operationId: billingGetStatementPdf
+      tags: [Billing Accounts]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/AccountId'
+        - $ref: '#/components/parameters/From'
+        - $ref: '#/components/parameters/To'
+      responses:
+        '200':
+          description: The statement
+          content:
+            application/pdf:
+              schema:
+                type: string
+                format: binary
+        '403':
+          description: The user is not an admin
+        '404':
+          description: No such account
+        '409':
+          description: The end is before the start
+
+  /admin/billing/houses/{houseId}/statement/pdf:
+    get:
+      summary: A house's statement between two dates, as a PDF
+      description: The same as the account statement PDF, found by the house instead of its billing account.
+      operationId: billingGetHouseStatementPdf
+      tags: [Billing Accounts]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: houseId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: '#/components/parameters/From'
+        - $ref: '#/components/parameters/To'
+      responses:
+        '200':
+          description: The statement
+          content:
+            application/pdf:
+              schema:
+                type: string
+                format: binary
+        '403':
+          description: The user is not an admin
+        '404':
+          description: The house has no billing account
+        '409':
+          description: The end is before the start
+
+  /admin/billing/invoices/{invoiceId}/pdf:
+    get:
+      summary: An invoice as a PDF
+      operationId: billingGetInvoicePdf
+      tags: [Billing Invoices]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/InvoiceId'
+      responses:
+        '200':
+          description: The invoice
+          content:
+            application/pdf:
+              schema:
+                type: string
+                format: binary
+        '403':
+          description: The user is not an admin
+        '404':
+          description: No such invoice
+
+  /admin/billing/invoices/{invoiceId}/email:
+    post:
+      summary: Email an invoice to the house's owners again
+      description: >
+        Sends the invoice PDF with a statement from the start of the month before it to the invoice date, and marks
+        the invoice as emailed. Every new invoice is emailed like this on its own after monthly invoicing.
+      operationId: billingEmailInvoice
+      tags: [Billing Invoices]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/InvoiceId'
+      responses:
+        '200':
+          description: Who it was sent to
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BillingEmailSent'
+        '403':
+          description: The user is not an admin
+        '404':
+          description: No such invoice
+        '409':
+          description: The house has no owners to email
+        '502':
+          description: The mail server didn't accept the email
+
+  /admin/billing/accounts/{accountId}/statement/email:
+    post:
+      summary: Email a statement between two dates to the house's owners
+      operationId: billingEmailStatement
+      tags: [Billing Accounts]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/AccountId'
+        - $ref: '#/components/parameters/From'
+        - $ref: '#/components/parameters/To'
+      responses:
+        '200':
+          description: Who it was sent to
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BillingEmailSent'
+        '403':
+          description: The user is not an admin
+        '404':
+          description: No such account
+        '409':
+          description: The end is before the start, or the house has no owners to email
+        '502':
+          description: The mail server didn't accept the email
+
+  /admin/billing/invoices/{invoiceId}/void:
+    post:
+      summary: Cancel an invoice
+      description: >
+        It no longer counts towards the balance, and any payment it had moves to the account's other invoices.
+        Voiding a voided invoice changes nothing. Its number is never reused.
+      operationId: billingVoidInvoice
+      tags: [Billing Invoices]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/InvoiceId'
+      responses:
+        '200':
+          description: The invoice
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BillingInvoice'
+        '403':
+          description: The user is not an admin
+        '404':
+          description: No such invoice
+
+  /admin/billing/invoice-runs:
+    post:
+      summary: Invoice this month now
+      description: >
+        Gives every open account that has no invoice for the current month one, dated today. The same runs on its own
+        every month. Running it again only fills in what is missing.
+      operationId: billingCreateInvoiceRun
+      tags: [Billing Invoices]
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: How many invoices were created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BillingInvoiceRun'
+        '403':
+          description: The user is not an admin
+
+  /admin/billing/promotions:
+    get:
+      summary: List every promotion
+      operationId: billingListPromotions
+      tags: [Billing Promotions]
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: The promotions, by name
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/BillingPromotion'
+        '403':
+          description: The user is not an admin
+    post:
+      summary: Create a promotion
+      description: >
+        Only a super user can. PERCENT takes a percentage off each invoice (100 waives it fully); FIXED takes an amount
+        off each invoice. Give it to accounts with giveAccountPromotion.
+      operationId: billingCreatePromotion
+      tags: [Billing Promotions]
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BillingPromotionRequest'
+      responses:
+        '201':
+          description: The promotion
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BillingPromotion'
+        '403':
+          description: The user is not a super user
+        '409':
+          description: The name is taken, or the percent or amount is missing or out of range
+
+  /admin/billing/promotions/{promotionId}:
+    put:
+      summary: Change a promotion
+      description: >
+        Only a super user can. Changes apply to invoices made from now on; invoices already sent keep what they
+        showed. An inactive promotion can't be given to more accounts, but accounts that have it keep it until it ends.
+      operationId: billingUpdatePromotion
+      tags: [Billing Promotions]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/PromotionId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BillingPromotionRequest'
+      responses:
+        '200':
+          description: The promotion
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BillingPromotion'
+        '403':
+          description: The user is not a super user
+        '404':
+          description: No such promotion
+        '409':
+          description: The name is taken, or the percent or amount is missing or out of range
+
+  /admin/billing/accounts/{accountId}/promotions:
+    get:
+      summary: List the promotions an account has been given
+      operationId: billingListAccountPromotions
+      tags: [Billing Accounts]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/AccountId'
+      responses:
+        '200':
+          description: The account's promotions, oldest first
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/BillingAccountPromotion'
+        '403':
+          description: The user is not an admin
+        '404':
+          description: No such account
+    post:
+      summary: Give a promotion to an account
+      description: >
+        It is taken off every invoice for the months it covers, as a line of its own. Given by a super user it is
+        approved at once; given by an admin it is PENDING and applies only once a super user approves it, to invoices
+        made after that. Without a start month it starts this month; without an end month it runs until it is ended.
+        Invoices already made aren't changed: if this month's invoice was already sent, waive it instead.
+      operationId: billingGiveAccountPromotion
+      tags: [Billing Accounts]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/AccountId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BillingGivePromotionRequest'
+      responses:
+        '201':
+          description: The account's promotion
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BillingAccountPromotion'
+        '403':
+          description: The user is not an admin
+        '404':
+          description: No such account or promotion
+        '409':
+          description: The promotion is no longer offered, or the months are wrong
+
+  /admin/billing/account-promotions:
+    get:
+      summary: List the promotions given to every account
+      description: >
+        By account number. Without current=false, only promotions that cover this month; with it, ended and future
+        ones too. With promotionId, only the accounts on that promotion. Each entry says what the promotion has taken
+        off that account's invoices so far.
+      operationId: billingListAllAccountPromotions
+      tags: [Billing Promotions]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: promotionId
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: current
+          in: query
+          required: false
+          schema:
+            type: boolean
+            default: true
+        - name: status
+          in: query
+          required: false
+          description: Only promotions with this approval status. PENDING ones wait for a super user.
+          schema:
+            $ref: '#/components/schemas/BillingApprovalStatus'
+      responses:
+        '200':
+          description: The account promotions
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/BillingAccountPromotion'
+        '403':
+          description: The user is not an admin
+
+  /admin/billing/account-promotions/{accountPromotionId}:
+    put:
+      summary: Set or clear the last month an account gets a promotion
+      description: >
+        Without an end month it runs until it is ended. An admin can end an approved promotion sooner, but only a
+        super user can make one last longer or run until ended.
+      operationId: billingSetAccountPromotionEnd
+      tags: [Billing Promotions]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: accountPromotionId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BillingPromotionEndRequest'
+      responses:
+        '200':
+          description: The account's promotion
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BillingAccountPromotion'
+        '403':
+          description: The user is not an admin, or an admin tried to make an approved promotion last longer
+        '404':
+          description: No such account promotion
+        '409':
+          description: The end month is before the start month, or the promotion was rejected
+
+  /admin/billing/account-promotions/{accountPromotionId}/approve:
+    post:
+      summary: Approve a promotion an admin gave, so it applies
+      description: Only a super user can. It applies to invoices made from now on.
+      operationId: billingApproveAccountPromotion
+      tags: [Billing Promotions]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/AccountPromotionId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BillingReviewRequest'
+      responses:
+        '200':
+          description: The account's promotion
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BillingAccountPromotion'
+        '403':
+          description: The user is not a super user
+        '404':
+          description: No such account promotion
+        '409':
+          description: It was already approved or rejected
+
+  /admin/billing/account-promotions/{accountPromotionId}/reject:
+    post:
+      summary: Reject a promotion an admin gave, so it never applies
+      operationId: billingRejectAccountPromotion
+      tags: [Billing Promotions]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/AccountPromotionId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BillingReviewRequest'
+      responses:
+        '200':
+          description: The account's promotion
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BillingAccountPromotion'
+        '403':
+          description: The user is not a super user
+        '404':
+          description: No such account promotion
+        '409':
+          description: It was already approved or rejected
+
+  /admin/billing/waivers:
+    get:
+      summary: List waivers by approval status
+      description: Without a status, the ones waiting for a super user, oldest first.
+      operationId: billingListWaivers
+      tags: [Billing Waivers]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: status
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/BillingApprovalStatus'
+      responses:
+        '200':
+          description: The waivers
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/BillingWaiver'
+        '403':
+          description: The user is not an admin
+
+  /admin/billing/waivers/{waiverId}/approve:
+    post:
+      summary: Approve a waiver an admin asked for, so it is taken off the invoice
+      description: >
+        Only a super user can. The amount is checked against what the invoice is for now; a waiver for everything
+        takes off whatever is still due.
+      operationId: billingApproveWaiver
+      tags: [Billing Waivers]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/WaiverId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BillingReviewRequest'
+      responses:
+        '200':
+          description: The waiver
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BillingWaiver'
+        '403':
+          description: The user is not a super user
+        '404':
+          description: No such waiver
+        '409':
+          description: >
+            It was already approved or rejected, or the invoice was voided or is now for less than the amount
+
+  /admin/billing/waivers/{waiverId}/reject:
+    post:
+      summary: Reject a waiver an admin asked for
+      operationId: billingRejectWaiver
+      tags: [Billing Waivers]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/WaiverId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BillingReviewRequest'
+      responses:
+        '200':
+          description: The waiver
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BillingWaiver'
+        '403':
+          description: The user is not a super user
+        '404':
+          description: No such waiver
+        '409':
+          description: It was already approved or rejected
+
+  /admin/billing/invoices/{invoiceId}/waive:
+    post:
+      summary: Waive part or all of an invoice already sent
+      description: >
+        From a super user it applies at once; from an admin it is PENDING until a super user approves it. Once applied
+        it is a line taking the amount off the invoice, with the reason, on the invoice and the statement. Without an
+        amount, everything the invoice is still for is waived. If it was already paid, the amount becomes credit.
+      operationId: billingWaiveInvoice
+      tags: [Billing Invoices]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/InvoiceId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BillingWaiveRequest'
+      responses:
+        '200':
+          description: The waiver, applied or waiting for a super user
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BillingWaiver'
+        '403':
+          description: The user is not an admin
+        '404':
+          description: No such invoice
+        '409':
+          description: The invoice is voided, or the amount is zero or more than the invoice is for
+
+  /admin/billing/bank-statements:
+    get:
+      summary: List uploaded bank statements, newest first
+      operationId: billingListBankStatements
+      tags: [Billing Bank Statements]
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: The uploads with what each one did
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/BillingBankImport'
+        '403':
+          description: The user is not an admin
+    post:
+      summary: Upload an FNB statement CSV
+      description: >
+        Only money coming in is read. A line whose description holds exactly one known account number is credited to
+        that account; the rest wait in the review list. Lines already taken from an earlier upload are skipped, so
+        uploading overlapping statements is safe.
+      operationId: billingImportBankStatement
+      tags: [Billing Bank Statements]
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file:
+                  type: string
+                  format: binary
+      responses:
+        '201':
+          description: What the upload did
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BillingBankImport'
+        '403':
+          description: The user is not an admin
+        '409':
+          description: The file isn't an FNB statement CSV
+
+  /admin/billing/bank-lines:
+    get:
+      summary: List bank lines by status
+      description: Without a status, the lines nobody matched yet, oldest first.
+      operationId: billingListBankLines
+      tags: [Billing Bank Statements]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: status
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/BillingBankLineStatus'
+      responses:
+        '200':
+          description: The lines
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/BillingBankLine'
+        '403':
+          description: The user is not an admin
+
+  /admin/billing/bank-lines/{lineId}/assign:
+    post:
+      summary: Credit an unmatched or ignored bank line to an account
+      operationId: billingAssignBankLine
+      tags: [Billing Bank Statements]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/LineId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BillingAssignLineRequest'
+      responses:
+        '200':
+          description: The line
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BillingBankLine'
+        '403':
+          description: The user is not an admin
+        '404':
+          description: No such line or account
+        '409':
+          description: The line is already credited to an account
+
+  /admin/billing/bank-lines/{lineId}/ignore:
+    post:
+      summary: Mark an unmatched bank line as not a customer payment
+      description: For refunds, transfers between own accounts and the like. It can still be assigned later.
+      operationId: billingIgnoreBankLine
+      tags: [Billing Bank Statements]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/LineId'
+      responses:
+        '200':
+          description: The line
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BillingBankLine'
+        '403':
+          description: The user is not an admin
+        '404':
+          description: No such line
+        '409':
+          description: The line isn't unmatched
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  parameters:
+    PlanId:
+      name: planId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    AccountId:
+      name: accountId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    InvoiceId:
+      name: invoiceId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    AccountPromotionId:
+      name: accountPromotionId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    WaiverId:
+      name: waiverId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    PromotionId:
+      name: promotionId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    LineId:
+      name: lineId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    From:
+      name: from
+      in: query
+      required: true
+      schema:
+        type: string
+        format: date
+    To:
+      name: to
+      in: query
+      required: true
+      schema:
+        type: string
+        format: date
+
+  schemas:
+    BillingPlan:
+      type: object
+      required: [id, name, monthlyAmountCents, active]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        monthlyAmountCents:
+          type: integer
+          format: int64
+        active:
+          type: boolean
+
+    BillingPlanRequest:
+      type: object
+      required: [name, monthlyAmountCents]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+          pattern: '.*\S.*'
+        monthlyAmountCents:
+          type: integer
+          format: int64
+          minimum: 0
+        active:
+          type: boolean
+          description: Defaults to true.
+
+    BillingAccountStatus:
+      type: string
+      enum: [OPEN, CLOSED]
+
+    BillingAccount:
+      type: object
+      required: [id, accountNumber, houseId, houseName, plan, status, openedAt, balanceCents, overdueCents]
+      properties:
+        id:
+          type: string
+        accountNumber:
+          type: string
+          example: HQ000123
+        houseId:
+          type: string
+        houseName:
+          type: string
+          description: The house's name, or what it was called if it has been deleted.
+        plan:
+          $ref: '#/components/schemas/BillingPlan'
+        status:
+          $ref: '#/components/schemas/BillingAccountStatus'
+        openedAt:
+          type: string
+          format: date-time
+        balanceCents:
+          type: integer
+          format: int64
+          description: Invoiced minus paid. Negative when the account is in credit.
+        overdueCents:
+          type: integer
+          format: int64
+          description: What is still unpaid on invoices past their due date.
+        adjustedCents:
+          type: integer
+          format: int64
+          description: Everything promotions and waivers took off the account's invoices.
+        updatedBy:
+          type: string
+          description: The user who changed it last. Missing when the service itself did.
+        updatedAt:
+          type: string
+          format: date-time
+
+    BillingOpenAccountRequest:
+      type: object
+      required: [houseId, planId]
+      properties:
+        houseId:
+          type: string
+          format: uuid
+        planId:
+          type: string
+          format: uuid
+
+    BillingUpdateAccountRequest:
+      type: object
+      properties:
+        planId:
+          type: string
+          format: uuid
+        status:
+          $ref: '#/components/schemas/BillingAccountStatus'
+
+    BillingInvoiceStatus:
+      type: string
+      enum: [OPEN, PARTLY_PAID, PAID, VOID]
+
+    BillingInvoice:
+      type: object
+      required: [id, accountNumber, number, period, planName, amountCents, paidCents, issuedOn, dueOn, status]
+      properties:
+        id:
+          type: string
+        accountNumber:
+          type: string
+        number:
+          type: string
+          example: INV-000042
+        period:
+          type: string
+          example: 2026-12
+        planName:
+          type: string
+        amountCents:
+          type: integer
+          format: int64
+          description: The full price of the plan for the month.
+        adjustmentCents:
+          type: integer
+          format: int64
+          description: What promotions and waivers took off.
+        dueCents:
+          type: integer
+          format: int64
+          description: The amount less promotions and waivers.
+        paidCents:
+          type: integer
+          format: int64
+        issuedOn:
+          type: string
+          format: date
+        dueOn:
+          type: string
+          format: date
+        status:
+          $ref: '#/components/schemas/BillingInvoiceStatus'
+        emailedAt:
+          type: string
+          format: date-time
+          description: When it was last emailed to the owners. Missing if it hasn't been, or sending failed.
+
+    BillingPaymentSource:
+      type: string
+      enum: [MANUAL, BANK_STATEMENT]
+
+    BillingPayment:
+      type: object
+      required: [id, amountCents, receivedOn, source, recordedAt]
+      properties:
+        id:
+          type: string
+        amountCents:
+          type: integer
+          format: int64
+        receivedOn:
+          type: string
+          format: date
+        source:
+          $ref: '#/components/schemas/BillingPaymentSource'
+        reference:
+          type: string
+        note:
+          type: string
+        recordedBy:
+          type: string
+          description: The admin who recorded it.
+        recordedAt:
+          type: string
+          format: date-time
+
+    BillingPaymentRequest:
+      type: object
+      required: [amountCents, receivedOn]
+      properties:
+        amountCents:
+          type: integer
+          format: int64
+          minimum: 1
+        receivedOn:
+          type: string
+          format: date
+        reference:
+          type: string
+          maxLength: 255
+        note:
+          type: string
+          maxLength: 500
+
+    BillingAccountDetails:
+      type: object
+      required: [account, invoices, payments]
+      properties:
+        account:
+          $ref: '#/components/schemas/BillingAccount'
+        invoices:
+          type: array
+          items:
+            $ref: '#/components/schemas/BillingInvoice'
+        payments:
+          type: array
+          items:
+            $ref: '#/components/schemas/BillingPayment'
+        adjustments:
+          type: array
+          description: Every promotion and waiver taken off the account's invoices.
+          items:
+            $ref: '#/components/schemas/BillingAdjustment'
+
+    BillingStatementEntry:
+      type: object
+      required: [date, description, debitCents, creditCents, balanceCents]
+      properties:
+        date:
+          type: string
+          format: date
+        description:
+          type: string
+        debitCents:
+          type: integer
+          format: int64
+        creditCents:
+          type: integer
+          format: int64
+        balanceCents:
+          type: integer
+          format: int64
+
+    BillingStatement:
+      type: object
+      required: [account, from, to, openingBalanceCents, entries, closingBalanceCents]
+      properties:
+        account:
+          $ref: '#/components/schemas/BillingAccount'
+        from:
+          type: string
+          format: date
+        to:
+          type: string
+          format: date
+        openingBalanceCents:
+          type: integer
+          format: int64
+        entries:
+          type: array
+          items:
+            $ref: '#/components/schemas/BillingStatementEntry'
+        closingBalanceCents:
+          type: integer
+          format: int64
+
+    BillingInvoiceRun:
+      type: object
+      required: [created]
+      properties:
+        created:
+          type: integer
+
+    BillingBankImport:
+      type: object
+      required: [id, fileName, uploadedAt, credits, matched, unmatched, duplicates]
+      properties:
+        id:
+          type: string
+        fileName:
+          type: string
+        uploadedAt:
+          type: string
+          format: date-time
+        credits:
+          type: integer
+          description: New money-in lines taken from the file.
+        matched:
+          type: integer
+        unmatched:
+          type: integer
+        duplicates:
+          type: integer
+          description: Lines skipped because an earlier upload already had them.
+
+    BillingBankLineStatus:
+      type: string
+      enum: [MATCHED, UNMATCHED, ASSIGNED, IGNORED]
+
+    BillingBankLine:
+      type: object
+      required: [id, importId, date, amountCents, description, status]
+      properties:
+        id:
+          type: string
+        importId:
+          type: string
+        date:
+          type: string
+          format: date
+        amountCents:
+          type: integer
+          format: int64
+        description:
+          type: string
+        status:
+          $ref: '#/components/schemas/BillingBankLineStatus'
+        accountNumber:
+          type: string
+        paymentId:
+          type: string
+
+    BillingAssignLineRequest:
+      type: object
+      required: [accountId]
+      properties:
+        accountId:
+          type: string
+          format: uuid
+
+    BillingPromotionKind:
+      type: string
+      enum: [PERCENT, FIXED]
+
+    BillingPromotion:
+      type: object
+      required: [id, name, kind, active]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        kind:
+          $ref: '#/components/schemas/BillingPromotionKind'
+        percent:
+          type: integer
+        amountCents:
+          type: integer
+          format: int64
+        active:
+          type: boolean
+
+    BillingPromotionRequest:
+      type: object
+      required: [name, kind]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+          pattern: '.*\S.*'
+        kind:
+          $ref: '#/components/schemas/BillingPromotionKind'
+        percent:
+          type: integer
+          description: For PERCENT, from 1 to 100.
+        amountCents:
+          type: integer
+          format: int64
+          description: For FIXED, the amount taken off each invoice.
+        active:
+          type: boolean
+          description: Defaults to true.
+
+    BillingAccountPromotion:
+      type: object
+      required: [id, promotion, startsPeriod, createdAt]
+      properties:
+        id:
+          type: string
+        accountId:
+          type: string
+        accountNumber:
+          type: string
+        houseName:
+          type: string
+        discountedCents:
+          type: integer
+          format: int64
+          description: What this promotion has taken off the account's invoices so far, leaving out voided ones.
+        promotion:
+          $ref: '#/components/schemas/BillingPromotion'
+        startsPeriod:
+          type: string
+          example: 2026-12
+        endsPeriod:
+          type: string
+          description: The last month it applies. Missing while it runs until ended.
+        createdBy:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        status:
+          $ref: '#/components/schemas/BillingApprovalStatus'
+        approvedBy:
+          type: string
+          description: The super user who approved or rejected it.
+        approvedAt:
+          type: string
+          format: date-time
+        reviewNote:
+          type: string
+
+    BillingGivePromotionRequest:
+      type: object
+      required: [promotionId]
+      properties:
+        promotionId:
+          type: string
+          format: uuid
+        startsPeriod:
+          type: string
+          pattern: '^\d{4}-\d{2}$'
+          description: The first month, like 2026-12. Defaults to this month.
+        endsPeriod:
+          type: string
+          pattern: '^\d{4}-\d{2}$'
+          description: The last month. Leave out to run until ended.
+
+    BillingPromotionEndRequest:
+      type: object
+      properties:
+        endsPeriod:
+          type: string
+          pattern: '^\d{4}-\d{2}$'
+          description: The last month it applies. Leave out to run until ended.
+
+    BillingWaiveRequest:
+      type: object
+      required: [reason]
+      properties:
+        amountCents:
+          type: integer
+          format: int64
+          minimum: 1
+          description: Defaults to everything the invoice is still for.
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 200
+          pattern: '.*\S.*'
+          description: Shown on the invoice and statement after "Waived:".
+
+    BillingAdjustmentKind:
+      type: string
+      enum: [PROMOTION, WAIVER]
+
+    BillingAdjustment:
+      type: object
+      required: [id, invoiceId, invoiceNumber, kind, description, amountCents, appliedOn]
+      properties:
+        id:
+          type: string
+        invoiceId:
+          type: string
+        invoiceNumber:
+          type: string
+        kind:
+          $ref: '#/components/schemas/BillingAdjustmentKind'
+        description:
+          type: string
+        amountCents:
+          type: integer
+          format: int64
+          description: What it took off.
+        appliedOn:
+          type: string
+          format: date
+        createdBy:
+          type: string
+          description: The admin who waived it. Missing for promotions.
+
+    BillingApprovalStatus:
+      type: string
+      enum: [PENDING, APPROVED, REJECTED]
+
+    BillingReviewRequest:
+      type: object
+      properties:
+        note:
+          type: string
+          maxLength: 500
+
+    BillingWaiver:
+      type: object
+      required: [id, invoiceId, invoiceNumber, accountNumber, reason, status, requestedAt]
+      properties:
+        id:
+          type: string
+        invoiceId:
+          type: string
+        invoiceNumber:
+          type: string
+        accountNumber:
+          type: string
+        amountCents:
+          type: integer
+          format: int64
+          description: What was asked for. Missing for everything the invoice is still for.
+        appliedCents:
+          type: integer
+          format: int64
+          description: What was taken off, once approved.
+        reason:
+          type: string
+        status:
+          $ref: '#/components/schemas/BillingApprovalStatus'
+        requestedBy:
+          type: string
+        requestedAt:
+          type: string
+          format: date-time
+        reviewedBy:
+          type: string
+        reviewedAt:
+          type: string
+          format: date-time
+        reviewNote:
+          type: string
+
+    BillingEmailSent:
+      type: object
+      required: [sentTo]
+      properties:
+        sentTo:
+          type: array
+          description: The owners' email addresses.
+          items:
+            type: string

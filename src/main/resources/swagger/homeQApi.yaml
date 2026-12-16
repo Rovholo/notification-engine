@@ -25,6 +25,10 @@ paths:
                   $ref: '#/components/schemas/HouseDetails'
     post:
       summary: Create a house owned by the authenticated user
+      description: >
+        The house needs its address and a number a technician can call. It starts as waiting for installation, and
+        the owner gets a push and an email saying a technician will be in touch; the installation team is emailed
+        too. A user without a cell number gets this contact number as theirs.
       operationId: createHouse
       tags: [Homeq]
       security:
@@ -44,6 +48,42 @@ paths:
                 $ref: '#/components/schemas/HouseDetails'
         '400':
           description: Invalid request body
+
+  /homeq/houses/{houseId}:
+    put:
+      summary: Change a house's name, address or contact number
+      operationId: updateHouse
+      tags: [Homeq]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: houseId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateHouseRequest'
+      responses:
+        '200':
+          description: The house
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HouseDetails'
+        '400':
+          description: Invalid request body
+        '403':
+          description: The user lives in the house but is not an owner
+        '404':
+          description: No such house, or the user is not a member of it
+        '423':
+          description: The house is suspended
 
   /homeq/houses/{houseId}/devices:
     post:
@@ -484,6 +524,17 @@ components:
         paymentNotice:
           type: string
           description: A payment reminder to show the house's owners until it is cleared. Only owners get it.
+        address:
+          $ref: '#/components/schemas/HouseAddress'
+        contactNumber:
+          type: string
+          description: The number a technician calls. Only owners get it.
+        installationStatus:
+          $ref: '#/components/schemas/InstallationStatus'
+        installationScheduledFor:
+          type: string
+          format: date
+          description: The day a technician is booked to install the devices, once it is.
 
     HouseBroker:
       type: object
@@ -621,6 +672,8 @@ components:
       type: object
       required:
         - name
+        - address
+        - contactNumber
       properties:
         name:
           type: string
@@ -628,6 +681,54 @@ components:
           maxLength: 255
           pattern: '.*\S.*'
           example: "Greenwood Manor"
+        address:
+          $ref: '#/components/schemas/HouseAddress'
+        contactNumber:
+          type: string
+          pattern: '^\+?[0-9 ]{9,19}$'
+          description: The number a technician calls to arrange installing the devices.
+          example: "082 123 4567"
+
+    InstallationStatus:
+      type: string
+      enum: [REQUESTED, SCHEDULED, INSTALLED]
+      description: >
+        REQUESTED until the team books a technician, SCHEDULED once a day is booked, then INSTALLED. Houses made
+        before installations were tracked are INSTALLED.
+
+    HouseAddress:
+      type: object
+      required:
+        - line1
+        - suburb
+        - city
+        - postalCode
+      properties:
+        line1:
+          type: string
+          minLength: 1
+          maxLength: 255
+          pattern: '.*\S.*'
+          description: Street number and name.
+          example: "12 Oak Street"
+        line2:
+          type: string
+          maxLength: 255
+          description: Complex, unit or estate, if any.
+        suburb:
+          type: string
+          minLength: 1
+          maxLength: 100
+          pattern: '.*\S.*'
+        city:
+          type: string
+          minLength: 1
+          maxLength: 100
+          pattern: '.*\S.*'
+        postalCode:
+          type: string
+          pattern: '^\d{4}$'
+          example: "8001"
 
     CreateDeviceRequest:
       type: object

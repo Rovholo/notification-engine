@@ -1,9 +1,11 @@
 package com.bitkulcha.notification_engine.domain.model;
 
 import com.bitkulcha.notification_engine.domain.enums.HouseFeatureEnum;
+import com.bitkulcha.notification_engine.domain.enums.InstallationStatusEnum;
 import org.immutables.value.Value;
 
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -32,6 +34,20 @@ public interface HouseModel {
     Optional<String> getSuspensionMessage();
     Optional<Instant> getPaymentNoticeAt();
     Optional<String> getPaymentNoticeMessage();
+    /** Missing for houses made before addresses were asked for. */
+    Optional<AddressModel> getAddress();
+    Optional<String> getContactNumber();
+
+    @Value.Default
+    default InstallationStatusEnum getInstallationStatus() {
+        return InstallationStatusEnum.INSTALLED;
+    }
+
+    Optional<LocalDate> getInstallationScheduledFor();
+    Optional<String> getInstallationNote();
+    /** Who changed it last: empty when the service did, or before this was recorded. */
+    Optional<UUID> getUpdatedBy();
+    Optional<Instant> getUpdatedAt();
 
     default boolean isSuspended() {
         return getSuspendedAt().isPresent();

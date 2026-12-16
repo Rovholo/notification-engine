@@ -2,3 +2,6 @@ databaseChangeLog:
   - include:
       relativeToChangelogFile: true
       file: 01-create-initial-tables.sql
+  - include:
+      relativeToChangelogFile: true
+      file: 02-admin.sql

@@ -6,6 +6,7 @@ import com.bitkulcha.notification_engine.domain.enums.DeviceTypeEnum;
 import com.bitkulcha.notification_engine.domain.enums.HouseFeatureEnum;
 import com.bitkulcha.notification_engine.domain.enums.StatusChangeEnum;
 import com.bitkulcha.notification_engine.domain.mapper.EntityModelMapper;
+import com.bitkulcha.notification_engine.domain.model.AddressModel;
 import com.bitkulcha.notification_engine.domain.model.DeviceModel;
 import com.bitkulcha.notification_engine.domain.model.DeviceModelImmtbl;
 import com.bitkulcha.notification_engine.domain.model.HouseModel;
@@ -14,9 +15,9 @@ import com.bitkulcha.notification_engine.domain.model.UserModel;
 import com.bitkulcha.notification_engine.exception.BrokerMoveConflictException;
 import com.bitkulcha.notification_engine.exception.DeviceIdConflictException;
 import com.bitkulcha.notification_engine.exception.DeviceNotFoundException;
+import com.bitkulcha.notification_engine.exception.DeviceSecretConflictException;
 import com.bitkulcha.notification_engine.exception.FeatureDisabledException;
 import com.bitkulcha.notification_engine.exception.HomeAssistantConflictException;
-import com.bitkulcha.notification_engine.exception.DeviceSecretConflictException;
 import com.bitkulcha.notification_engine.exception.HouseAccessDeniedException;
 import com.bitkulcha.notification_engine.exception.HouseMemberConflictException;
 import com.bitkulcha.notification_engine.exception.HouseNotFoundException;
@@ -55,11 +56,13 @@ public class HomeQService {
     final HouseBrokerMove brokerMove;
     final HouseHomeAssistantSwitch homeAssistantSwitch;
     final HouseLimits limits;
+    final HouseCreator houseCreator;
 
     public HomeQService(HouseRepository houseRepository, UserRepository userRepository,
                         DeviceRepository deviceRepository, DeviceSecretRotation rotation,
                         HouseBrokerMove brokerMove, HouseHomeAssistantSwitch homeAssistantSwitch,
-                        HouseLimits limits) {
+                        HouseLimits limits, HouseCreator houseCreator) {
+        this.houseCreator = houseCreator;
         this.houseRepository = houseRepository;
         this.userRepository = userRepository;
         this.deviceRepository = deviceRepository;
@@ -78,7 +81,8 @@ public class HomeQService {
     }
 
     /**
-     * Residents see who owns the house but not who else lives there, nor its payment notice. Owners see everything.
+     * Residents see who owns the house but not who else lives there, its payment notice or its contact number.
+     * Owners see everything.
      * A suspended house is shown without its device secrets and broker login, so apps can no longer control its
      * devices.
      */
@@ -86,6 +90,7 @@ public class HomeQService {
         boolean owner = house.getOwners().stream().anyMatch(user -> user.getId().equals(userId));
         HouseModel visible = owner ? house : HouseModelImmtbl.copyOf(house)
                 .withResidents(List.of())
+                .withContactNumber(Optional.empty())
                 .withPaymentNoticeAt(Optional.empty())
                 .withPaymentNoticeMessage(Optional.empty());
         if (!visible.isSuspended()) return visible;
@@ -100,14 +105,21 @@ public class HomeQService {
     }
 
     @Transactional
-    public HouseModel createHouse(UUID ownerId, String name) {
+    public HouseModel createHouse(UUID ownerId, String name, AddressModel address, String contactNumber) {
         UserEntity owner = userRepository.findById(ownerId)
                 .orElseThrow(() -> new InvalidCredentialsException("User no longer exists"));
+        return visibleTo(houseCreator.create(owner, name, address, contactNumber), ownerId);
+    }
 
-        HouseEntity house = new HouseEntity();
+    /** Owners change their house's name, address or contact number. */
+    @Transactional
+    public HouseModel updateHouse(UUID userId, UUID houseId, String name, AddressModel address,
+                                  String contactNumber) {
+        HouseEntity house = findHouseAsOwner(userId, houseId, "Only owners can change a house's details");
         house.setName(name.strip());
-        house.getOwners().add(owner);
-        return EntityModelMapper.toModel(houseRepository.save(house));
+        house.setAddress(EntityModelMapper.toEmbeddable(address));
+        house.setContactNumber(contactNumber.strip());
+        return visibleTo(EntityModelMapper.toModel(house), userId);
     }
 
     @Transactional
@@ -274,6 +286,7 @@ public class HomeQService {
         }
         limits.checkNewResident(house);
         house.getResidents().add(resident);
+        house.touch();
         return EntityModelMapper.toModel(resident);
     }
 
@@ -283,6 +296,7 @@ public class HomeQService {
         if (!house.getResidents().removeIf(resident -> resident.getId().equals(residentId))) {
             throw new UserNotFoundException("No such resident in this house");
         }
+        house.touch();
         rotation.rotate(house);
     }
 
@@ -294,6 +308,7 @@ public class HomeQService {
             throw new HouseAccessDeniedException("Owners can't leave a house");
         }
         house.getResidents().removeIf(resident -> resident.getId().equals(userId));
+        house.touch();
         rotation.rotate(house);
     }
 
