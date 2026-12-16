@@ -25,9 +25,17 @@ public interface DeviceModel {
     Optional<Boolean> getNotifyConnection();
     Optional<DeviceConnectionEnum> getConnection();
     Optional<Instant> getLastSeenAt();
+    /** Who changed it last: empty when the service did, or before this was recorded. */
+    Optional<UUID> getUpdatedBy();
+    Optional<Instant> getUpdatedAt();
 
     @Value.Default
     default boolean isBrokerChangePending() {
+        return false;
+    }
+
+    @Value.Default
+    default boolean isHomeAssistantChangePending() {
         return false;
     }
 

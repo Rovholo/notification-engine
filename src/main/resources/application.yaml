@@ -22,6 +22,10 @@ spring:
     show-sql: ${SHOW_SQL:false}
   liquibase:
     change-log: classpath:db/changelog/changelog-master.yaml
+  servlet:
+    multipart:
+      max-file-size: 5MB
+      max-request-size: 6MB
   mail:
     host: ${MAIL_HOST}
     port: ${MAIL_PORT:587}
@@ -46,6 +50,27 @@ firebase:
 mqtt:
   broker-name: ${BROKER_NAME}
 
+billing:
+  zone: ${BILLING_ZONE:Africa/Johannesburg}
+  due-days: ${BILLING_DUE_DAYS:7}
+  invoice-cron: ${BILLING_INVOICE_CRON:0 0 6 1 * *}
+  business:
+    name: ${BILLING_BUSINESS_NAME:HomeQ}
+    address: ${BILLING_BUSINESS_ADDRESS:}
+    email: ${BILLING_BUSINESS_EMAIL:}
+    phone: ${BILLING_BUSINESS_PHONE:}
+    bank-name: ${BILLING_BANK_NAME:}
+    bank-account-name: ${BILLING_BANK_ACCOUNT_NAME:}
+    bank-account-number: ${BILLING_BANK_ACCOUNT_NUMBER:}
+    bank-branch-code: ${BILLING_BANK_BRANCH_CODE:}
+
+homeq:
+  super-user-email: ${HOMEQ_SUPER_USER_EMAIL:}
+  installations-email: ${HOMEQ_INSTALLATIONS_EMAIL:}
+  limits:
+    max-devices: ${HOMEQ_MAX_DEVICES:30}
+    max-residents: ${HOMEQ_MAX_RESIDENTS:10}
+
 jwt:
   secret: ${JWT_SECRET}
   expiration-minutes: ${JWT_EXPIRATION_MINUTES:15}
@@ -58,3 +83,4 @@ springdoc:
     enabled: ${SWAGGER_ENABLED:false}
   swagger-ui:
     enabled: ${SWAGGER_ENABLED:false}
+    doc-expansion: none

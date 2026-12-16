@@ -20,6 +20,7 @@ public class MockEmailService implements EmailService {
 
     @Override
     public void sendEmail(EmailMessageModel email) {
-        log.info("Email to {}: subject={}, body={}", email.getTo(), email.getSubject(), email.getBody());
+        log.info("Email to {}: subject={}, body={}, attachments={}", email.getTo(), email.getSubject(), email.getBody(),
+                email.getAttachments().stream().map(EmailMessageModel.EmailAttachment::getFileName).toList());
     }
 }

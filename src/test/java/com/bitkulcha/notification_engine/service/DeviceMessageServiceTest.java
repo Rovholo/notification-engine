@@ -84,6 +84,20 @@ class DeviceMessageServiceTest {
     }
 
     @Test
+    void handleMessage_statusChangeInASuspendedHouse_notifiesNobody() {
+        givenDeviceNamed("Gate");
+        HouseModel house = homeQService.findHouse(houseId).orElseThrow();
+        when(homeQService.findHouse(houseId)).thenReturn(Optional.of(
+                HouseModelImmtbl.copyOf(house).withSuspendedAt(Optional.of(Instant.parse("2026-12-16T10:00:00Z")))));
+        givenStatusChange("open", StatusChangeEnum.CHANGED);
+
+        deviceMessageService.handleMessage(stateTopic,
+                "{\"index\":0,\"status\":\"open\",\"prevStatus\":\"closed\"}");
+
+        verify(firebaseService, never()).sendMessage(anyList(), any());
+    }
+
+    @Test
     void handleMessage_stateWithoutPrevStatus_isIgnored() {
         deviceMessageService.handleMessage(stateTopic, "{\"index\":0,\"status\":\"closed\",\"old\":\"open\"}");
 

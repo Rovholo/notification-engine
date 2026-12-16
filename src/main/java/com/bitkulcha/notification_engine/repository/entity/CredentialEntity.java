@@ -5,8 +5,6 @@ import jakarta.persistence.*;
 import lombok.*;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
-import org.springframework.data.annotation.LastModifiedBy;
-import org.springframework.data.jpa.domain.support.AuditingEntityListener;
 
 import java.time.Instant;
 import java.util.UUID;
@@ -15,8 +13,7 @@ import java.util.UUID;
 @Setter
 @Entity
 @Table(name = "credential")
-@EntityListeners(AuditingEntityListener.class)
-public class CredentialEntity {
+public class CredentialEntity extends AuditedEntity {
 
     @Id
     @JdbcTypeCode(SqlTypes.VARCHAR)
@@ -40,8 +37,4 @@ public class CredentialEntity {
     @Column(name = "locked_until")
     private Instant lockedUntil;
 
-    @LastModifiedBy
-    @JdbcTypeCode(SqlTypes.VARCHAR)
-    @Column(name = "updated_by", length = 36)
-    private UUID updatedBy;
 }

@@ -5,8 +5,6 @@ import jakarta.persistence.*;
 import lombok.*;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
-import org.springframework.data.annotation.LastModifiedBy;
-import org.springframework.data.jpa.domain.support.AuditingEntityListener;
 
 import java.util.UUID;
 
@@ -14,8 +12,7 @@ import java.util.UUID;
 @Setter
 @Entity
 @Table(name = "brokers")
-@EntityListeners(AuditingEntityListener.class)
-public class BrokerEntity {
+public class BrokerEntity extends AuditedEntity {
 
     @Id
     @JdbcTypeCode(SqlTypes.VARCHAR)
@@ -36,10 +33,5 @@ public class BrokerEntity {
 
     @Column(nullable = false)
     private Boolean secure;
-
-    @LastModifiedBy
-    @JdbcTypeCode(SqlTypes.VARCHAR)
-    @Column(name = "updated_by", length = 36)
-    private UUID updatedBy;
 
 }

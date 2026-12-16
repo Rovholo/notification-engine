@@ -6,6 +6,7 @@ import com.bitkulcha.notification_engine.domain.model.AuthTokensModelImmtbl;
 import com.bitkulcha.notification_engine.domain.model.RegistrationModel;
 import com.bitkulcha.notification_engine.domain.model.RegistrationModelImmtbl;
 import com.bitkulcha.notification_engine.domain.model.Role;
+import com.bitkulcha.notification_engine.exception.AccountDisabledException;
 import com.bitkulcha.notification_engine.exception.EmailAlreadyExistsException;
 import com.bitkulcha.notification_engine.exception.InvalidCredentialsException;
 import com.bitkulcha.notification_engine.exception.InvalidRefreshTokenException;
@@ -194,6 +195,35 @@ class AuthServiceTest {
         assertThat(tokens).isEqualTo(tokens("token-123", "refresh-123"));
         assertThat(credential.getFailedLoginAttempts()).isZero();
         verify(credentialRepository).save(credential);
+    }
+
+    @Test
+    void login_whenDisabled_refusesAfterCheckingThePasswordAndIssuesNoTokens() {
+        UserEntity user = new UserEntity();
+        user.setDisabledAt(Instant.now());
+        when(credentialRepository.findByUsername("alice")).thenReturn(Optional.of(credential(user)));
+        when(passwordEncoder.matches("s3cret", "hashed-password")).thenReturn(true);
+
+        assertThatThrownBy(() -> authService.login("alice", "s3cret")).isInstanceOf(AccountDisabledException.class);
+
+        verify(passwordEncoder).matches("s3cret", "hashed-password");
+        verify(refreshTokenService, never()).issue(any());
+    }
+
+    @Test
+    void refresh_whenDisabled_revokesEveryTokenAndRefuses() {
+        UserEntity user = new UserEntity();
+        user.setDisabledAt(Instant.now());
+        RefreshTokenEntity existing = new RefreshTokenEntity();
+        existing.setUser(user);
+        existing.setExpiresAt(Instant.now().plus(Duration.ofDays(1)));
+        when(refreshTokenService.find("refresh-old")).thenReturn(Optional.of(existing));
+        when(credentialRepository.findByUserId(user.getId())).thenReturn(Optional.of(credential(user)));
+
+        assertThatThrownBy(() -> authService.refresh("refresh-old")).isInstanceOf(InvalidRefreshTokenException.class);
+
+        verify(refreshTokenService).revokeAll(user.getId());
+        verify(refreshTokenService, never()).rotate(any());
     }
 
     @Test

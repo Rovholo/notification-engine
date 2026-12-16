@@ -4,6 +4,7 @@ import com.bitkulcha.notification_engine.domain.enums.DeviceSetupStatusEnum;
 import com.bitkulcha.notification_engine.domain.enums.DeviceTypeEnum;
 import com.bitkulcha.notification_engine.domain.model.DeviceModel;
 import com.bitkulcha.notification_engine.domain.model.HouseModel;
+import com.bitkulcha.notification_engine.domain.model.HouseModelImmtbl;
 import com.bitkulcha.notification_engine.domain.model.UserModel;
 import com.bitkulcha.notification_engine.exception.DeviceIdConflictException;
 import com.bitkulcha.notification_engine.exception.DeviceNotFoundException;
@@ -21,15 +22,17 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import static com.bitkulcha.notification_engine.HouseFixtures.ADDRESS;
+import static com.bitkulcha.notification_engine.HouseFixtures.CONTACT;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.mockito.AdditionalAnswers.returnsFirstArg;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -43,6 +46,12 @@ class HomeQServiceTest {
 
     @Mock
     private UserRepository userRepository;
+
+    @Spy
+    private HouseLimits limits = new HouseLimits(30, 10);
+
+    @Mock
+    private HouseCreator houseCreator;
 
     @InjectMocks
     private HomeQService homeQService;
@@ -70,17 +79,16 @@ class HomeQServiceTest {
     }
 
     @Test
-    void createHouse_makesTheCallerTheOwner_andStripsTheName() {
+    void createHouse_handsTheOwnerToTheHouseCreator() {
         UserEntity alice = user("Alice");
         when(userRepository.findById(alice.getId())).thenReturn(Optional.of(alice));
-        when(houseRepository.save(any(HouseEntity.class))).then(returnsFirstArg());
+        HouseModel created = HouseModelImmtbl.builder().id(UUID.randomUUID()).name("Greenwood Manor").build();
+        when(houseCreator.create(alice, "Greenwood Manor", ADDRESS, CONTACT)).thenReturn(created);
 
-        HouseModel result = homeQService.createHouse(alice.getId(), "  Greenwood Manor ");
+        HouseModel result = homeQService.createHouse(alice.getId(), "Greenwood Manor", ADDRESS, CONTACT);
 
         assertThat(result.getName()).isEqualTo("Greenwood Manor");
-        assertThat(result.getOwners()).extracting(UserModel::getId).containsExactly(alice.getId());
-        assertThat(result.getResidents()).isEmpty();
-        assertThat(result.getDevices()).isEmpty();
+        verify(houseCreator).create(alice, "Greenwood Manor", ADDRESS, CONTACT);
     }
 
     @Test
@@ -88,7 +96,7 @@ class HomeQServiceTest {
         UUID userId = UUID.randomUUID();
         when(userRepository.findById(userId)).thenReturn(Optional.empty());
 
-        assertThatThrownBy(() -> homeQService.createHouse(userId, "Greenwood Manor"))
+        assertThatThrownBy(() -> homeQService.createHouse(userId, "Greenwood Manor", ADDRESS, CONTACT))
                 .isInstanceOf(InvalidCredentialsException.class);
         verify(houseRepository, never()).save(any());
     }

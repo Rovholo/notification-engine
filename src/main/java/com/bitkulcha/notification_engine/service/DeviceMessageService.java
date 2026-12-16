@@ -234,6 +234,10 @@ public class DeviceMessageService {
     }
 
     private void send(HouseModel house, DeviceModel device, String status, String kind) {
+        if (house.isSuspended()) {
+            log.debug("Not notifying {} for device {}, house {} is suspended", status, device.getId(), house.getId());
+            return;
+        }
         boolean wanted = STATUS_KEY.equals(kind) ? device.notifiesStatus() : device.notifiesConnection();
         if (!wanted) {
             log.debug("Not notifying {} for device {}, its {} pushes are off", status, device.getId(), kind);
