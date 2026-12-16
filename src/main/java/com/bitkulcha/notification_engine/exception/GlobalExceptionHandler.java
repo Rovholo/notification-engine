@@ -83,6 +83,31 @@ public class GlobalExceptionHandler {
         return ResponseEntity.status(HttpStatus.CONFLICT).body(e.getMessage());
     }
 
+    @ExceptionHandler(HomeAssistantConflictException.class)
+    public ResponseEntity<String> handleHomeAssistantConflict(HomeAssistantConflictException e) {
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(e.getMessage());
+    }
+
+    @ExceptionHandler(HouseLimitException.class)
+    public ResponseEntity<String> handleHouseLimit(HouseLimitException e) {
+        return ResponseEntity.status(HttpStatus.UNPROCESSABLE_CONTENT).body(e.getMessage());
+    }
+
+    @ExceptionHandler(FeatureDisabledException.class)
+    public ResponseEntity<String> handleFeatureDisabled(FeatureDisabledException e) {
+        return ResponseEntity.status(HttpStatus.FORBIDDEN).body(e.getMessage());
+    }
+
+    @ExceptionHandler(HouseSuspendedException.class)
+    public ResponseEntity<String> handleHouseSuspended(HouseSuspendedException e) {
+        return ResponseEntity.status(HttpStatus.LOCKED).body(e.getMessage());
+    }
+
+    @ExceptionHandler(AccountDisabledException.class)
+    public ResponseEntity<String> handleAccountDisabled(AccountDisabledException e) {
+        return ResponseEntity.status(HttpStatus.FORBIDDEN).body(e.getMessage());
+    }
+
     @ExceptionHandler(RoleConflictException.class)
     public ResponseEntity<String> handleRoleConflict(RoleConflictException e) {
         return ResponseEntity.status(HttpStatus.CONFLICT).body(e.getMessage());

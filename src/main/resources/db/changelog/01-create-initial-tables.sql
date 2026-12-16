@@ -228,3 +228,60 @@ ALTER TABLE devices ADD COLUMN broker_change_pending BOOLEAN DEFAULT FALSE NOT N
 --rollback ALTER TABLE houses DROP CONSTRAINT fk_houses_broker;
 --rollback ALTER TABLE houses DROP COLUMN pending_broker_id;
 --rollback ALTER TABLE houses DROP COLUMN broker_id;
+
+--changeset brendan:018-add-home-assistant-switch
+-- Whether a house's boards may connect to Home Assistant on the local network. An admin turns it off or on, then a
+-- member's app on the local network switches each board and clears its home_assistant_change_pending.
+ALTER TABLE houses ADD COLUMN home_assistant_allowed BOOLEAN DEFAULT TRUE NOT NULL;
+ALTER TABLE devices ADD COLUMN home_assistant_change_pending BOOLEAN DEFAULT FALSE NOT NULL;
+
+--rollback ALTER TABLE devices DROP COLUMN home_assistant_change_pending;
+--rollback ALTER TABLE houses DROP COLUMN home_assistant_allowed;
+
+--changeset brendan:019-add-house-features-limits-announcements
+-- house_features holds only the features an admin set for a house; the rest use their default. max_devices and
+-- max_residents override the service's default limits for one house when set. announcements holds the message every
+-- app shows, at most one at a time.
+CREATE TABLE house_features (
+    house_id VARCHAR(36) NOT NULL,
+    feature VARCHAR(40) NOT NULL,
+    enabled BOOLEAN NOT NULL,
+    PRIMARY KEY (house_id, feature),
+    CONSTRAINT fk_house_features_house FOREIGN KEY (house_id) REFERENCES houses (id) ON DELETE CASCADE
+);
+ALTER TABLE houses ADD COLUMN max_devices INTEGER;
+ALTER TABLE houses ADD COLUMN max_residents INTEGER;
+CREATE TABLE announcements (
+    id VARCHAR(36) NOT NULL PRIMARY KEY,
+    message VARCHAR(500) NOT NULL,
+    created_at TIMESTAMP WITH TIME ZONE NOT NULL
+);
+
+--rollback DROP TABLE announcements;
+--rollback ALTER TABLE houses DROP COLUMN max_residents;
+--rollback ALTER TABLE houses DROP COLUMN max_devices;
+--rollback DROP TABLE house_features;
+
+--changeset brendan:020-add-house-suspension
+-- A suspended house keeps its devices and members but its apps can only see it and leave it: the server stops its
+-- notifications and stops handing out its device secrets and broker login until an admin lifts the suspension.
+ALTER TABLE houses ADD COLUMN suspended_at TIMESTAMP WITH TIME ZONE;
+ALTER TABLE houses ADD COLUMN suspension_message VARCHAR(500);
+
+--rollback ALTER TABLE houses DROP COLUMN suspension_message;
+--rollback ALTER TABLE houses DROP COLUMN suspended_at;
+
+--changeset brendan:021-add-house-payment-notice
+-- A payment reminder an admin sent to a house's owners. Kept until the admin clears it, so the app keeps showing it
+-- to owners who turned push notifications off.
+ALTER TABLE houses ADD COLUMN payment_notice_at TIMESTAMP WITH TIME ZONE;
+ALTER TABLE houses ADD COLUMN payment_notice_message VARCHAR(500);
+
+--rollback ALTER TABLE houses DROP COLUMN payment_notice_message;
+--rollback ALTER TABLE houses DROP COLUMN payment_notice_at;
+
+--changeset brendan:022-add-user-disabled
+-- An admin disabled the account: it can't log in or refresh its tokens until an admin enables it again.
+ALTER TABLE users ADD COLUMN disabled_at TIMESTAMP WITH TIME ZONE;
+
+--rollback ALTER TABLE users DROP COLUMN disabled_at;

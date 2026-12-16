@@ -3,19 +3,24 @@ package com.bitkulcha.notification_engine.service;
 import com.bitkulcha.notification_engine.domain.enums.DeviceConnectionEnum;
 import com.bitkulcha.notification_engine.domain.enums.DeviceSetupStatusEnum;
 import com.bitkulcha.notification_engine.domain.enums.DeviceTypeEnum;
+import com.bitkulcha.notification_engine.domain.enums.HouseFeatureEnum;
 import com.bitkulcha.notification_engine.domain.enums.StatusChangeEnum;
 import com.bitkulcha.notification_engine.domain.mapper.EntityModelMapper;
 import com.bitkulcha.notification_engine.domain.model.DeviceModel;
+import com.bitkulcha.notification_engine.domain.model.DeviceModelImmtbl;
 import com.bitkulcha.notification_engine.domain.model.HouseModel;
 import com.bitkulcha.notification_engine.domain.model.HouseModelImmtbl;
 import com.bitkulcha.notification_engine.domain.model.UserModel;
 import com.bitkulcha.notification_engine.exception.BrokerMoveConflictException;
 import com.bitkulcha.notification_engine.exception.DeviceIdConflictException;
 import com.bitkulcha.notification_engine.exception.DeviceNotFoundException;
+import com.bitkulcha.notification_engine.exception.FeatureDisabledException;
+import com.bitkulcha.notification_engine.exception.HomeAssistantConflictException;
 import com.bitkulcha.notification_engine.exception.DeviceSecretConflictException;
 import com.bitkulcha.notification_engine.exception.HouseAccessDeniedException;
 import com.bitkulcha.notification_engine.exception.HouseMemberConflictException;
 import com.bitkulcha.notification_engine.exception.HouseNotFoundException;
+import com.bitkulcha.notification_engine.exception.HouseSuspendedException;
 import com.bitkulcha.notification_engine.exception.InvalidCredentialsException;
 import com.bitkulcha.notification_engine.exception.InvalidDeviceIdException;
 import com.bitkulcha.notification_engine.exception.UserNotFoundException;
@@ -48,15 +53,20 @@ public class HomeQService {
     static final String OFFLINE = "offline";
     final DeviceSecretRotation rotation;
     final HouseBrokerMove brokerMove;
+    final HouseHomeAssistantSwitch homeAssistantSwitch;
+    final HouseLimits limits;
 
     public HomeQService(HouseRepository houseRepository, UserRepository userRepository,
                         DeviceRepository deviceRepository, DeviceSecretRotation rotation,
-                        HouseBrokerMove brokerMove) {
+                        HouseBrokerMove brokerMove, HouseHomeAssistantSwitch homeAssistantSwitch,
+                        HouseLimits limits) {
         this.houseRepository = houseRepository;
         this.userRepository = userRepository;
         this.deviceRepository = deviceRepository;
         this.rotation = rotation;
         this.brokerMove = brokerMove;
+        this.homeAssistantSwitch = homeAssistantSwitch;
+        this.limits = limits;
     }
 
     @Transactional(readOnly = true)
@@ -67,10 +77,26 @@ public class HomeQService {
                 .toList();
     }
 
-    /** Residents see who owns the house but not who else lives there. Owners see everyone. */
+    /**
+     * Residents see who owns the house but not who else lives there, nor its payment notice. Owners see everything.
+     * A suspended house is shown without its device secrets and broker login, so apps can no longer control its
+     * devices.
+     */
     private static HouseModel visibleTo(HouseModel house, UUID userId) {
         boolean owner = house.getOwners().stream().anyMatch(user -> user.getId().equals(userId));
-        return owner ? house : HouseModelImmtbl.copyOf(house).withResidents(List.of());
+        HouseModel visible = owner ? house : HouseModelImmtbl.copyOf(house)
+                .withResidents(List.of())
+                .withPaymentNoticeAt(Optional.empty())
+                .withPaymentNoticeMessage(Optional.empty());
+        if (!visible.isSuspended()) return visible;
+        return HouseModelImmtbl.copyOf(visible)
+                .withBroker(Optional.empty())
+                .withPendingBroker(Optional.empty())
+                .withDevices(visible.getDevices().stream()
+                        .map(device -> (DeviceModel) DeviceModelImmtbl.copyOf(device)
+                                .withSecret(Optional.empty())
+                                .withPendingSecret(Optional.empty()))
+                        .toList());
     }
 
     @Transactional
@@ -99,6 +125,10 @@ public class HomeQService {
             if (deviceId != null && houseRepository.existsDeviceById(deviceId)) {
                 throw new DeviceIdConflictException("Device id is already in use");
             }
+            if (boardId != null && boardId.startsWith(SHELLY_BOARD_PREFIX) && !house.isEnabled(HouseFeatureEnum.SHELLY)) {
+                throw new FeatureDisabledException("Shelly devices are turned off for this house");
+            }
+            limits.checkNewBoard(house, hardwareId != null ? hardwareId : deviceId);
             device = new DeviceEntity();
             if (deviceId != null) device.setId(deviceId);
             device.setHouse(house);
@@ -119,6 +149,7 @@ public class HomeQService {
         device.setHardwareId(hardwareId);
         device.setChannel(channel);
         if (boardId != null) device.setBoardId(boardId);
+        if (secret != null) homeAssistantSwitch.waitForChange(house, device);
         // New devices haven't been sent their wifi/broker details yet unless the caller says otherwise.
         device.setSetupStatus(setupStatus != null ? setupStatus : DeviceSetupStatusEnum.ADDED);
         return EntityModelMapper.toModel(device);
@@ -150,6 +181,23 @@ public class HomeQService {
             brokerMove.moved(house, device);
         } else if (house.getBroker() == null || !house.getBroker().getId().equals(brokerId)) {
             throw new BrokerMoveConflictException("This house isn't moving to that broker");
+        }
+        return EntityModelMapper.toModel(device);
+    }
+
+    /**
+     * Records that a board was switched to the house's Home Assistant setting, for every channel on it. Confirming it
+     * again changes nothing, so a retry after a lost response is safe.
+     */
+    @Transactional
+    public DeviceModel commitDeviceHomeAssistant(UUID userId, UUID houseId, UUID deviceId, boolean allowed) {
+        HouseEntity house = findHouseAsMember(userId, houseId);
+        DeviceEntity device = findDevice(house, deviceId)
+                .orElseThrow(() -> new DeviceNotFoundException("No such device in this house"));
+
+        if (!homeAssistantSwitch.changed(house, device, allowed)) {
+            throw new HomeAssistantConflictException("Home Assistant is turned "
+                    + (house.isHomeAssistantAllowed() ? "on" : "off") + " for this house");
         }
         return EntityModelMapper.toModel(device);
     }
@@ -224,6 +272,7 @@ public class HomeQService {
         if (isMember(house, resident.getId())) {
             throw new HouseMemberConflictException("That user already belongs to this house");
         }
+        limits.checkNewResident(house);
         house.getResidents().add(resident);
         return EntityModelMapper.toModel(resident);
     }
@@ -240,7 +289,7 @@ public class HomeQService {
     /** A resident leaves a house. Owners can't, so a house always keeps an owner; an admin can remove one. */
     @Transactional
     public void leaveHouse(UUID userId, UUID houseId) {
-        HouseEntity house = findHouseAsMember(userId, houseId);
+        HouseEntity house = findAnyHouseAsMember(userId, houseId);
         if (containsUser(house.getOwners(), userId)) {
             throw new HouseAccessDeniedException("Owners can't leave a house");
         }
@@ -313,7 +362,17 @@ public class HomeQService {
         return house.getDevices().stream().filter(d -> d.getId().equals(deviceId)).findFirst();
     }
 
+    /** A house the user belongs to that isn't suspended: a suspended house can only be seen and left. */
     private HouseEntity findHouseAsMember(UUID userId, UUID houseId) {
+        HouseEntity house = findAnyHouseAsMember(userId, houseId);
+        if (house.getSuspendedAt() != null) {
+            throw new HouseSuspendedException(house.getSuspensionMessage() != null
+                    ? house.getSuspensionMessage() : "This house is suspended");
+        }
+        return house;
+    }
+
+    private HouseEntity findAnyHouseAsMember(UUID userId, UUID houseId) {
         return houseRepository.findById(houseId)
                 .filter(h -> isMember(h, userId))
                 // Non-members get the same 404 as a missing house so house ids can't be probed.

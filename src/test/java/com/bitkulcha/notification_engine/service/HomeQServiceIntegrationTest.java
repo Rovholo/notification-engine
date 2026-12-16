@@ -42,7 +42,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
         "spring.datasource.username=sa",
         "spring.datasource.password="
 })
-@Import({HomeQService.class, DeviceSecretRotation.class, HouseBrokerMove.class})
+@Import({HomeQService.class, DeviceSecretRotation.class, HouseBrokerMove.class, HouseHomeAssistantSwitch.class,
+        HouseLimits.class})
 class HomeQServiceIntegrationTest {
 
     @Autowired

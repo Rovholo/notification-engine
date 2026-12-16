@@ -31,6 +31,11 @@ public interface DeviceModel {
         return false;
     }
 
+    @Value.Default
+    default boolean isHomeAssistantChangePending() {
+        return false;
+    }
+
     default boolean notifiesStatus() {
         return getNotifyStatus().orElse(getType().notifiesByDefault());
     }

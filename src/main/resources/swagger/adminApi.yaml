@@ -28,6 +28,30 @@ paths:
                   $ref: '#/components/schemas/AdminHouse'
         '403':
           description: The user is not an admin
+    post:
+      summary: Create a house for a user
+      description: The user becomes its owner and sees it in the app the next time it loads their houses.
+      operationId: adminCreateHouse
+      tags: [Admin]
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AdminCreateHouseRequest'
+      responses:
+        '201':
+          description: The new house
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminHouse'
+        '403':
+          description: The user is not an admin
+        '404':
+          description: No user has that email
 
   /admin/houses/{houseId}:
     get:
@@ -41,6 +65,31 @@ paths:
       responses:
         '200':
           description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminHouse'
+        '403':
+          description: The user is not an admin
+        '404':
+          description: No such house
+    put:
+      summary: Rename a house
+      operationId: adminRenameHouse
+      tags: [Admin]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/HouseId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AdminRenameHouseRequest'
+      responses:
+        '200':
+          description: The house
           content:
             application/json:
               schema:
@@ -117,6 +166,36 @@ paths:
           description: No such house, or the user doesn't own it
         '409':
           description: The user is the house's last owner
+
+  /admin/houses/{houseId}/residents:
+    post:
+      summary: Add a registered user to a house as a resident
+      description: Admins aren't held to the house's resident limit.
+      operationId: adminAddResident
+      tags: [Admin]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/HouseId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AdminAddResidentRequest'
+      responses:
+        '200':
+          description: The house
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminHouse'
+        '403':
+          description: The user is not an admin
+        '404':
+          description: No such house, or no user has that email
+        '409':
+          description: The user already owns or lives in the house
 
   /admin/houses/{houseId}/residents/{userId}:
     delete:
@@ -212,7 +291,313 @@ paths:
           description: >
             The house already uses that broker or is already moving, or the broker is on another server
 
+  /admin/houses/{houseId}/homeassistant:
+    put:
+      summary: Turn Home Assistant on or off for a house's boards
+      description: >
+        Marks every homeQ board in the house as waiting. A member's app on the house's local network then switches
+        each board, signed with its secret, and confirms it. A board that is off ignores any Home Assistant login until
+        it is turned on again. Shelly devices are left alone. Setting what the house already has changes nothing.
+      operationId: adminSetHouseHomeAssistant
+      tags: [Admin]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/HouseId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AdminSetHomeAssistantRequest'
+      responses:
+        '200':
+          description: The house, with its boards marked as waiting
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminHouse'
+        '403':
+          description: The user is not an admin
+        '404':
+          description: No such house
+
+  /admin/houses/{houseId}/suspension:
+    put:
+      summary: Suspend a house instead of deleting it
+      description: >
+        Members can still see the house and residents can leave it, but every other change is refused with 423. Apps
+        stop getting its device secrets and broker login, so the homeQ app can no longer control its devices, and it
+        gets no notifications. Devices, members and settings are kept, so lifting the suspension restores everything.
+        The boards themselves keep running: wall switches still work and Home Assistant on the local network is not
+        affected. Suspending a suspended house only changes the message.
+      operationId: adminSuspendHouse
+      tags: [Admin]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/HouseId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AdminSuspendHouseRequest'
+      responses:
+        '200':
+          description: The suspended house
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminHouse'
+        '403':
+          description: The user is not an admin
+        '404':
+          description: No such house
+    delete:
+      summary: Lift a house's suspension
+      description: Apps get the house's device secrets and broker login again the next time they load it.
+      operationId: adminResumeHouse
+      tags: [Admin]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/HouseId'
+      responses:
+        '200':
+          description: The house
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminHouse'
+        '403':
+          description: The user is not an admin
+        '404':
+          description: No such house
+
+  /admin/houses/{houseId}/payment-notice:
+    put:
+      summary: Tell a house's owners their payment is overdue
+      description: >
+        Pushes the message to the house's owners now and keeps it on the house, so the app shows it to owners until
+        it is cleared, even if they turned pushes off. Residents don't see it. Sending it again updates the message
+        and pushes it again. Without a message the owners get a standard one saying some features may be restricted.
+        It restricts nothing by itself; suspend the house for that.
+      operationId: adminSendPaymentNotice
+      tags: [Admin]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/HouseId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AdminPaymentNoticeRequest'
+      responses:
+        '200':
+          description: The house, with its payment notice
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminHouse'
+        '403':
+          description: The user is not an admin
+        '404':
+          description: No such house
+    delete:
+      summary: Clear a house's payment notice
+      description: The app stops showing it. Nothing is pushed.
+      operationId: adminClearPaymentNotice
+      tags: [Admin]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/HouseId'
+      responses:
+        '200':
+          description: The house
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminHouse'
+        '403':
+          description: The user is not an admin
+        '404':
+          description: No such house
+
+  /admin/houses/{houseId}/features/{feature}:
+    put:
+      summary: Turn a feature on or off for one house
+      description: >
+        Overrides the feature's default for this house. Apps get the house's features with the house and hide what
+        is off. Turning off SHELLY also stops new Shelly devices from being saved; devices already added keep working.
+      operationId: adminSetHouseFeature
+      tags: [Admin]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/HouseId'
+        - $ref: '#/components/parameters/Feature'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AdminSetFeatureRequest'
+      responses:
+        '200':
+          description: The house, with its features
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminHouse'
+        '403':
+          description: The user is not an admin
+        '404':
+          description: No such house
+    delete:
+      summary: Put a feature back to its default for one house
+      operationId: adminResetHouseFeature
+      tags: [Admin]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/HouseId'
+        - $ref: '#/components/parameters/Feature'
+      responses:
+        '200':
+          description: The house, with its features
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminHouse'
+        '403':
+          description: The user is not an admin
+        '404':
+          description: No such house
+
+  /admin/houses/{houseId}/limits:
+    put:
+      summary: Set how many devices and residents one house may have
+      description: >
+        A missing limit goes back to the service's default. A device is a board, so every channel of a board counts
+        once. Lowering a limit below what the house has removes nothing; it only stops new ones.
+      operationId: adminSetHouseLimits
+      tags: [Admin]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/HouseId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AdminSetLimitsRequest'
+      responses:
+        '200':
+          description: The house, with its limits
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminHouse'
+        '400':
+          description: A limit is below 1
+        '403':
+          description: The user is not an admin
+        '404':
+          description: No such house
+
+  /admin/announcement:
+    get:
+      summary: The message every app shows on its home screen
+      operationId: adminGetAnnouncement
+      tags: [Admin]
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: The current message
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Announcement'
+        '204':
+          description: No message is shown
+        '403':
+          description: The user is not an admin
+    put:
+      summary: Show a message on every app's home screen
+      description: Replaces the current message. Apps show it again even to people who closed the last one.
+      operationId: adminSetAnnouncement
+      tags: [Admin]
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AdminSetAnnouncementRequest'
+      responses:
+        '200':
+          description: The message now shown
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Announcement'
+        '400':
+          description: The message is empty or too long
+        '403':
+          description: The user is not an admin
+    delete:
+      summary: Stop showing the message
+      operationId: adminClearAnnouncement
+      tags: [Admin]
+      security:
+        - bearerAuth: []
+      responses:
+        '204':
+          description: No message is shown now
+        '403':
+          description: The user is not an admin
+
   /admin/houses/{houseId}/devices/{deviceId}:
+    put:
+      summary: Rename a device or change its pushes
+      description: >
+        Fields left out stay as they are. The device type can't be changed here, since the board was set up for it.
+      operationId: adminUpdateDevice
+      tags: [Admin]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/HouseId'
+        - name: deviceId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AdminUpdateDeviceRequest'
+      responses:
+        '200':
+          description: The device
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminDevice'
+        '403':
+          description: The user is not an admin
+        '404':
+          description: No such house or device
     delete:
       summary: Remove a device and every other channel on its board
       description: >
@@ -256,6 +641,112 @@ paths:
                   $ref: '#/components/schemas/AdminUser'
         '403':
           description: The user is not an admin
+
+  /admin/users/lookup:
+    post:
+      summary: Find a user by email, with every house they own or live in
+      description: The email goes in the body rather than the URL so it stays out of request logs.
+      operationId: adminLookupUser
+      tags: [Admin]
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AdminUserLookupRequest'
+      responses:
+        '200':
+          description: The user and their houses
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminUserDetails'
+        '403':
+          description: The user is not an admin
+        '404':
+          description: No user has that email
+
+  /admin/users/{userId}:
+    get:
+      summary: Get a user with every house they own or live in
+      operationId: adminGetUser
+      tags: [Admin]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/UserId'
+      responses:
+        '200':
+          description: The user and their houses
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminUserDetails'
+        '403':
+          description: The user is not an admin
+        '404':
+          description: No such user
+    put:
+      summary: Correct a user's name, surname or cell number
+      description: The email can't be changed, since it is what they log in with.
+      operationId: adminUpdateUser
+      tags: [Admin]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/UserId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AdminUpdateUserRequest'
+      responses:
+        '200':
+          description: The user
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminUser'
+        '403':
+          description: The user is not an admin
+        '404':
+          description: No such user
+
+  /admin/users/{userId}/disabled:
+    put:
+      summary: Disable or enable a user's account
+      description: >
+        A disabled user can't log in or refresh, and their refresh tokens are revoked at once, so the app signs them
+        out within the access token's lifetime. Their houses and devices are untouched. An admin can't disable their
+        own account.
+      operationId: adminSetUserDisabled
+      tags: [Admin]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/UserId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AdminSetDisabledRequest'
+      responses:
+        '200':
+          description: The user
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminUser'
+        '403':
+          description: The user is not an admin
+        '404':
+          description: No such user
+        '409':
+          description: An admin tried to disable their own account
 
   /admin/users/{userId}/roles:
     put:
@@ -304,6 +795,12 @@ components:
       schema:
         type: string
         format: uuid
+    Feature:
+      name: feature
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/HouseFeature'
     UserId:
       name: userId
       in: path
@@ -342,6 +839,35 @@ components:
           $ref: '#/components/schemas/AdminBroker'
         pendingBroker:
           $ref: '#/components/schemas/AdminBroker'
+        homeAssistantAllowed:
+          type: boolean
+          description: Whether the house's boards may connect to Home Assistant on the local network.
+        features:
+          type: array
+          items:
+            $ref: '#/components/schemas/AdminHouseFeature'
+        maxDevices:
+          type: integer
+          description: How many boards the house may have, from its own limit or the default.
+        maxResidents:
+          type: integer
+          description: How many residents the house may have, from its own limit or the default.
+        customLimits:
+          type: boolean
+          description: Whether an admin set either limit for this house.
+        suspendedAt:
+          type: string
+          format: date-time
+          description: When the house was suspended. Missing when it isn't.
+        suspensionMessage:
+          type: string
+          description: What the house's members are told about the suspension.
+        paymentNoticeAt:
+          type: string
+          format: date-time
+          description: When the payment notice was last sent. Missing when there is none.
+        paymentNoticeMessage:
+          type: string
 
     AdminMember:
       type: object
@@ -399,6 +925,10 @@ components:
         brokerChangePending:
           type: boolean
           description: Whether the device is still waiting for a member's app to move it to the house's new broker.
+        homeAssistantChangePending:
+          type: boolean
+          description: >
+            Whether the device is still waiting for a member's app to switch Home Assistant to the house's setting.
 
     AdminBroker:
       type: object
@@ -460,6 +990,91 @@ components:
           type: string
           format: uuid
 
+    AdminSetHomeAssistantRequest:
+      type: object
+      required:
+        - allowed
+      properties:
+        allowed:
+          type: boolean
+
+    HouseFeature:
+      type: string
+      enum: [BLUETOOTH_SETUP, SHELLY]
+
+    AdminHouseFeature:
+      type: object
+      required:
+        - feature
+        - enabled
+        - custom
+      properties:
+        feature:
+          $ref: '#/components/schemas/HouseFeature'
+        enabled:
+          type: boolean
+        custom:
+          type: boolean
+          description: Whether an admin set it for this house rather than it using the default.
+
+    AdminPaymentNoticeRequest:
+      type: object
+      properties:
+        message:
+          type: string
+          maxLength: 500
+
+    AdminSuspendHouseRequest:
+      type: object
+      properties:
+        message:
+          type: string
+          maxLength: 500
+          description: Shown to the house's members. Without one they see a general message.
+
+    AdminSetFeatureRequest:
+      type: object
+      required:
+        - enabled
+      properties:
+        enabled:
+          type: boolean
+
+    AdminSetLimitsRequest:
+      type: object
+      properties:
+        maxDevices:
+          type: integer
+          minimum: 1
+        maxResidents:
+          type: integer
+          minimum: 1
+
+    Announcement:
+      type: object
+      required:
+        - id
+        - message
+        - createdAt
+      properties:
+        id:
+          type: string
+        message:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+
+    AdminSetAnnouncementRequest:
+      type: object
+      required:
+        - message
+      properties:
+        message:
+          type: string
+          minLength: 1
+          maxLength: 500
+
     AdminUser:
       type: object
       required:
@@ -481,10 +1096,148 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/AdminRole'
+        cell:
+          type: string
+        disabled:
+          type: boolean
+          description: Whether an admin disabled the account.
 
     AdminRole:
       type: string
       enum: [ADMIN]
+
+    AdminCreateHouseRequest:
+      type: object
+      required:
+        - name
+        - ownerEmail
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 255
+          pattern: '.*\S.*'
+        ownerEmail:
+          type: string
+          minLength: 3
+          maxLength: 255
+          pattern: '.*\S.*'
+
+    AdminRenameHouseRequest:
+      type: object
+      required:
+        - name
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 255
+          pattern: '.*\S.*'
+
+    AdminAddResidentRequest:
+      type: object
+      required:
+        - email
+      properties:
+        email:
+          type: string
+          minLength: 3
+          maxLength: 255
+          pattern: '.*\S.*'
+
+    AdminUpdateDeviceRequest:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 255
+          pattern: '.*\S.*'
+        notifyStatus:
+          type: boolean
+        notifyConnection:
+          type: boolean
+
+    AdminUserLookupRequest:
+      type: object
+      required:
+        - email
+      properties:
+        email:
+          type: string
+          minLength: 3
+          maxLength: 255
+          pattern: '.*\S.*'
+
+    AdminUpdateUserRequest:
+      type: object
+      required:
+        - name
+        - surname
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 65
+          pattern: '.*\S.*'
+        surname:
+          type: string
+          minLength: 1
+          maxLength: 255
+          pattern: '.*\S.*'
+        cell:
+          type: string
+          maxLength: 255
+          description: Left out or empty to remove it.
+
+    AdminSetDisabledRequest:
+      type: object
+      required:
+        - disabled
+      properties:
+        disabled:
+          type: boolean
+
+    AdminHouseRole:
+      type: string
+      enum: [OWNER, RESIDENT]
+
+    AdminUserHouse:
+      type: object
+      required:
+        - id
+        - name
+        - role
+        - devices
+        - suspended
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        role:
+          $ref: '#/components/schemas/AdminHouseRole'
+        devices:
+          type: integer
+          description: How many devices (channels) the house has.
+        suspended:
+          type: boolean
+        paymentNoticeAt:
+          type: string
+          format: date-time
+
+    AdminUserDetails:
+      type: object
+      required:
+        - user
+        - houses
+      properties:
+        user:
+          $ref: '#/components/schemas/AdminUser'
+        houses:
+          type: array
+          items:
+            $ref: '#/components/schemas/AdminUserHouse'
 
     AdminAddOwnerRequest:
       type: object

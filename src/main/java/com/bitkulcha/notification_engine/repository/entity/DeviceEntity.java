@@ -66,6 +66,9 @@ public class DeviceEntity {
     @Column(name = "broker_change_pending", nullable = false)
     private boolean brokerChangePending;
 
+    @Column(name = "home_assistant_change_pending", nullable = false)
+    private boolean homeAssistantChangePending;
+
     @JdbcTypeCode(SqlTypes.VARCHAR)
     @Column(name = "hardware_id", length = 36)
     private UUID hardwareId;

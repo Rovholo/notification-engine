@@ -1,7 +1,9 @@
 package com.bitkulcha.notification_engine.service;
 
+import com.bitkulcha.notification_engine.domain.enums.HouseFeatureEnum;
 import com.bitkulcha.notification_engine.domain.mapper.EntityModelMapper;
 import com.bitkulcha.notification_engine.domain.model.BrokerModel;
+import com.bitkulcha.notification_engine.domain.model.DeviceModel;
 import com.bitkulcha.notification_engine.domain.model.HouseModel;
 import com.bitkulcha.notification_engine.domain.model.Role;
 import com.bitkulcha.notification_engine.domain.model.UserModel;
@@ -23,6 +25,7 @@ import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
 import java.util.Set;
@@ -41,16 +44,19 @@ public class AdminService {
     private final BrokerService brokerService;
     private final DeviceSecretRotation rotation;
     private final HouseBrokerMove brokerMove;
+    private final HouseHomeAssistantSwitch homeAssistantSwitch;
 
     public AdminService(HouseRepository houseRepository, UserRepository userRepository,
                         BrokerRepository brokerRepository, BrokerService brokerService,
-                        DeviceSecretRotation rotation, HouseBrokerMove brokerMove) {
+                        DeviceSecretRotation rotation, HouseBrokerMove brokerMove,
+                        HouseHomeAssistantSwitch homeAssistantSwitch) {
         this.houseRepository = houseRepository;
         this.userRepository = userRepository;
         this.brokerRepository = brokerRepository;
         this.brokerService = brokerService;
         this.rotation = rotation;
         this.brokerMove = brokerMove;
+        this.homeAssistantSwitch = homeAssistantSwitch;
     }
 
     @Transactional(readOnly = true)
@@ -80,6 +86,55 @@ public class AdminService {
         house.getResidents().removeIf(resident -> resident.getId().equals(user.getId()));
         house.getOwners().add(user);
         return EntityModelMapper.toModel(house);
+    }
+
+    /** Creates a house for a user who can't do it themselves; they own it and see it in the app. */
+    @Transactional
+    public HouseModel createHouse(String name, String ownerEmail) {
+        UserEntity owner = userRepository.findByTypedEmail(ownerEmail)
+                .orElseThrow(() -> new UserNotFoundException("No user has that email"));
+        HouseEntity house = new HouseEntity();
+        house.setName(name.strip());
+        house.getOwners().add(owner);
+        return EntityModelMapper.toModel(houseRepository.save(house));
+    }
+
+    @Transactional
+    public HouseModel renameHouse(UUID houseId, String name) {
+        HouseEntity house = findHouse(houseId);
+        house.setName(name.strip());
+        return EntityModelMapper.toModel(house);
+    }
+
+    /** Adds a resident for the owners. An admin isn't held to the house's resident limit. */
+    @Transactional
+    public HouseModel addResident(UUID houseId, String email) {
+        HouseEntity house = findHouse(houseId);
+        UserEntity user = userRepository.findByTypedEmail(email)
+                .orElseThrow(() -> new UserNotFoundException("No user has that email"));
+        if (contains(house.getOwners(), user.getId()) || contains(house.getResidents(), user.getId())) {
+            throw new HouseMemberConflictException("That user already belongs to this house");
+        }
+        house.getResidents().add(user);
+        return EntityModelMapper.toModel(house);
+    }
+
+    /**
+     * Renames a device or changes who gets its pushes. Its type stays, since the board was set up for it and only
+     * setting the board up again can change it.
+     */
+    @Transactional
+    public DeviceModel updateDevice(UUID houseId, UUID deviceId, String name, Boolean notifyStatus,
+                                    Boolean notifyConnection) {
+        HouseEntity house = findHouse(houseId);
+        DeviceEntity device = house.getDevices().stream()
+                .filter(d -> d.getId().equals(deviceId))
+                .findFirst()
+                .orElseThrow(() -> new DeviceNotFoundException("No such device in this house"));
+        if (name != null && !name.isBlank()) device.setName(name.strip());
+        if (notifyStatus != null) device.setNotifyStatus(notifyStatus);
+        if (notifyConnection != null) device.setNotifyConnection(notifyConnection);
+        return EntityModelMapper.toModel(device);
     }
 
     /** Removes an owner, keeping at least one so the house can still be managed from the app. */
@@ -154,6 +209,55 @@ public class AdminService {
             throw new BrokerMoveConflictException("The broker must be on the default broker's server");
         }
         brokerMove.start(house, broker);
+        return EntityModelMapper.toModel(house);
+    }
+
+    /**
+     * Suspends a house instead of deleting it: members can still see it and leave it, but its apps lose its device
+     * secrets and broker login and it gets no notifications. Suspending again only updates the message.
+     */
+    @Transactional
+    public HouseModel suspendHouse(UUID houseId, String message) {
+        HouseEntity house = findHouse(houseId);
+        if (house.getSuspendedAt() == null) house.setSuspendedAt(Instant.now());
+        house.setSuspensionMessage(message == null || message.isBlank() ? null : message.strip());
+        return EntityModelMapper.toModel(house);
+    }
+
+    @Transactional
+    public HouseModel resumeHouse(UUID houseId) {
+        HouseEntity house = findHouse(houseId);
+        house.setSuspendedAt(null);
+        house.setSuspensionMessage(null);
+        return EntityModelMapper.toModel(house);
+    }
+
+    /** Turns a feature on or off for one house, or with null back to the feature's default. */
+    @Transactional
+    public HouseModel setFeature(UUID houseId, HouseFeatureEnum feature, Boolean enabled) {
+        HouseEntity house = findHouse(houseId);
+        if (enabled == null) {
+            house.getFeatures().remove(feature);
+        } else {
+            house.getFeatures().put(feature, enabled);
+        }
+        return EntityModelMapper.toModel(house);
+    }
+
+    /** Overrides the default limits for one house. A null limit goes back to the default. */
+    @Transactional
+    public HouseModel setLimits(UUID houseId, Integer maxDevices, Integer maxResidents) {
+        HouseEntity house = findHouse(houseId);
+        house.setMaxDevices(maxDevices);
+        house.setMaxResidents(maxResidents);
+        return EntityModelMapper.toModel(house);
+    }
+
+    /** Turns Home Assistant on or off for a house's boards. Setting what the house already has changes nothing. */
+    @Transactional
+    public HouseModel setHomeAssistant(UUID houseId, boolean allowed) {
+        HouseEntity house = findHouse(houseId);
+        homeAssistantSwitch.set(house, allowed);
         return EntityModelMapper.toModel(house);
     }
 

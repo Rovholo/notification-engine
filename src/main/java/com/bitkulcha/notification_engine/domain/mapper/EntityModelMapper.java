@@ -34,6 +34,7 @@ public final class EntityModelMapper {
                 .email(user.getEmail())
                 .cell(Optional.ofNullable(user.getCell()))
                 .roles(user.getRoles())
+                .disabledAt(Optional.ofNullable(user.getDisabledAt()))
                 .build();
     }
 
@@ -54,6 +55,7 @@ public final class EntityModelMapper {
                 .secret(Optional.ofNullable(device.getSecret()))
                 .pendingSecret(Optional.ofNullable(device.getPendingSecret()))
                 .isBrokerChangePending(device.isBrokerChangePending())
+                .isHomeAssistantChangePending(device.isHomeAssistantChangePending())
                 .hardwareId(Optional.ofNullable(device.getHardwareId()))
                 .channel(Optional.ofNullable(device.getChannel()))
                 .boardId(Optional.ofNullable(device.getBoardId()))
@@ -76,6 +78,14 @@ public final class EntityModelMapper {
                         .toList())
                 .broker(Optional.ofNullable(house.getBroker()).map(EntityModelMapper::toModel))
                 .pendingBroker(Optional.ofNullable(house.getPendingBroker()).map(EntityModelMapper::toModel))
+                .isHomeAssistantAllowed(house.isHomeAssistantAllowed())
+                .featureOverrides(house.getFeatures())
+                .maxDevices(Optional.ofNullable(house.getMaxDevices()))
+                .maxResidents(Optional.ofNullable(house.getMaxResidents()))
+                .suspendedAt(Optional.ofNullable(house.getSuspendedAt()))
+                .suspensionMessage(Optional.ofNullable(house.getSuspensionMessage()))
+                .paymentNoticeAt(Optional.ofNullable(house.getPaymentNoticeAt()))
+                .paymentNoticeMessage(Optional.ofNullable(house.getPaymentNoticeMessage()))
                 .build();
     }
 

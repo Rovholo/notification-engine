@@ -5,6 +5,7 @@ import com.bitkulcha.notification_engine.domain.model.AccountModel;
 import com.bitkulcha.notification_engine.domain.model.AuthTokensModel;
 import com.bitkulcha.notification_engine.domain.model.AuthTokensModelImmtbl;
 import com.bitkulcha.notification_engine.domain.model.RegistrationModel;
+import com.bitkulcha.notification_engine.exception.AccountDisabledException;
 import com.bitkulcha.notification_engine.exception.EmailAlreadyExistsException;
 import com.bitkulcha.notification_engine.exception.InvalidCredentialsException;
 import com.bitkulcha.notification_engine.exception.InvalidRefreshTokenException;
@@ -125,6 +126,10 @@ public class AuthService {
             credential.setLockedUntil(null);
             credentialRepository.save(credential);
         }
+        // Checked after the password, so the message doesn't tell strangers which accounts exist.
+        if (credential.getUser().getDisabledAt() != null) {
+            throw new AccountDisabledException("This account is disabled. Contact HomeQ support");
+        }
 
         return issueTokens(credential);
     }
@@ -149,6 +154,10 @@ public class AuthService {
 
         CredentialEntity credential = credentialRepository.findByUserId(userId)
                 .orElseThrow(() -> new InvalidRefreshTokenException("Invalid refresh token"));
+        if (credential.getUser().getDisabledAt() != null) {
+            refreshTokenService.revokeAll(userId);
+            throw new InvalidRefreshTokenException("This account is disabled");
+        }
         return AuthTokensModelImmtbl.builder()
                 .accessToken(accessToken(credential))
                 .refreshToken(refreshTokenService.rotate(existing))

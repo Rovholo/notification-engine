@@ -75,11 +75,13 @@ paths:
         '400':
           description: Invalid request body or house id, or the device id is not a UUIDv7
         '403':
-          description: The user lives in the house but is not an owner
+          description: The user lives in the house but is not an owner, or Shelly devices are turned off for it
         '404':
           description: No such house, or the user is not a member of it
         '409':
           description: The device id is already used by a device in another house
+        '422':
+          description: The house already has its limit of devices and this is a new board
 
   /homeq/houses/{houseId}/devices/{deviceId}:
     put:
@@ -252,6 +254,67 @@ paths:
         '409':
           description: The house is neither moving to nor using that broker
 
+  /homeq/houses/{houseId}/devices/{deviceId}/homeassistant/commit:
+    post:
+      summary: Confirm that a board now has the house's Home Assistant setting
+      description: >
+        Clears homeAssistantChangePending for every channel on the same board. Confirming it again changes nothing, so
+        a retry after a lost response is safe.
+      operationId: commitDeviceHomeAssistant
+      tags: [Homeq]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: houseId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: deviceId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CommitDeviceHomeAssistantRequest'
+      responses:
+        '200':
+          description: The device
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Device'
+        '400':
+          description: Invalid request body, house id or device id
+        '404':
+          description: No such house or device, or the user is not a member of the house
+        '409':
+          description: The house's Home Assistant setting changed since, so the board has to be switched again
+
+  /homeq/announcement:
+    get:
+      summary: The message to show on the home screen
+      description: The id changes with every new message, so an app can tell whether it was closed already.
+      operationId: getAnnouncement
+      tags: [Homeq]
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: The current message
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Announcement'
+        '204':
+          description: No message to show
+
   /homeq/houses/{houseId}/residents:
     post:
       summary: Add a registered user to a house the authenticated user owns, as a resident
@@ -287,6 +350,8 @@ paths:
           description: No such house, the user is not a member of it, or no user has that email
         '409':
           description: The user with that email already owns or lives in the house
+        '422':
+          description: The house already has its limit of residents
 
   /homeq/houses/{houseId}/residents/{userId}:
     delete:
@@ -390,6 +455,35 @@ components:
           $ref: '#/components/schemas/HouseBroker'
         pendingBroker:
           $ref: '#/components/schemas/HouseBroker'
+        homeAssistantAllowed:
+          type: boolean
+          description: >
+            Whether the house's boards may connect to Home Assistant on the local network. A member's app switches each
+            board whose homeAssistantChangePending is set, then confirms it with commitDeviceHomeAssistant.
+        features:
+          type: object
+          description: >
+            Every feature by name, BLUETOOTH_SETUP or SHELLY, and whether it is on for this house. Names an app does
+            not know can be ignored.
+          additionalProperties:
+            type: boolean
+        maxDevices:
+          type: integer
+          description: How many boards the house may have. Every channel of a board counts once.
+        maxResidents:
+          type: integer
+          description: How many residents the house may have.
+        suspended:
+          type: boolean
+          description: >
+            Whether an admin suspended the house. A suspended house comes without device secrets or broker login, and
+            every request about it other than leaving is refused with 423 and the suspension message.
+        suspensionMessage:
+          type: string
+          description: Why the house is suspended, to show its members. Missing when there is none.
+        paymentNotice:
+          type: string
+          description: A payment reminder to show the house's owners until it is cleared. Only owners get it.
 
     HouseBroker:
       type: object
@@ -472,6 +566,11 @@ components:
           description: >
             Whether the device still has to be moved to the house's pendingBroker by a member's app on the local
             network.
+        homeAssistantChangePending:
+          type: boolean
+          description: >
+            Whether the device still has to be switched to the house's homeAssistantAllowed by a member's app on the
+            local network.
         hardwareId:
           type: string
           description: >
@@ -614,6 +713,30 @@ components:
           type: string
           format: uuid
           description: The broker the device now uses.
+
+    Announcement:
+      type: object
+      required:
+        - id
+        - message
+        - createdAt
+      properties:
+        id:
+          type: string
+        message:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+
+    CommitDeviceHomeAssistantRequest:
+      type: object
+      required:
+        - allowed
+      properties:
+        allowed:
+          type: boolean
+          description: The Home Assistant setting the board now has.
 
     CommitDeviceSecretRequest:
       type: object

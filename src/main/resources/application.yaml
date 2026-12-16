@@ -46,6 +46,11 @@ firebase:
 mqtt:
   broker-name: ${BROKER_NAME}
 
+homeq:
+  limits:
+    max-devices: ${HOMEQ_MAX_DEVICES:30}
+    max-residents: ${HOMEQ_MAX_RESIDENTS:10}
+
 jwt:
   secret: ${JWT_SECRET}
   expiration-minutes: ${JWT_EXPIRATION_MINUTES:15}

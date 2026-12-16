@@ -9,6 +9,7 @@ import org.hibernate.type.SqlTypes;
 import org.springframework.data.annotation.LastModifiedBy;
 import org.springframework.data.jpa.domain.support.AuditingEntityListener;
 
+import java.time.Instant;
 import java.util.HashSet;
 import java.util.Set;
 import java.util.UUID;
@@ -36,6 +37,9 @@ public class UserEntity {
 
     @Column
     private String cell;
+
+    @Column(name = "disabled_at")
+    private Instant disabledAt;
 
     @LastModifiedBy
     @JdbcTypeCode(SqlTypes.VARCHAR)

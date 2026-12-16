@@ -7,6 +7,10 @@ import com.bitkulcha.notification_engine.security.AccessToken;
 import com.bitkulcha.notification_engine.security.JwtAuthenticationFilter;
 import com.bitkulcha.notification_engine.security.JwtService;
 import com.bitkulcha.notification_engine.service.AdminService;
+import com.bitkulcha.notification_engine.service.AdminUserService;
+import com.bitkulcha.notification_engine.service.AnnouncementService;
+import com.bitkulcha.notification_engine.service.HouseLimits;
+import com.bitkulcha.notification_engine.service.PaymentNoticeService;
 import com.bitkulcha.notification_engine.service.NotificationService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -62,6 +66,26 @@ class SecurityConfigTest {
         @Bean
         AdminService adminService() {
             return mock(AdminService.class);
+        }
+
+        @Bean
+        AnnouncementService announcementService() {
+            return mock(AnnouncementService.class);
+        }
+
+        @Bean
+        HouseLimits houseLimits() {
+            return new HouseLimits(30, 10);
+        }
+
+        @Bean
+        PaymentNoticeService paymentNoticeService() {
+            return mock(PaymentNoticeService.class);
+        }
+
+        @Bean
+        AdminUserService adminUserService() {
+            return mock(AdminUserService.class);
         }
     }
 

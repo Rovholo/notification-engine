@@ -2,6 +2,9 @@ package com.bitkulcha.notification_engine.controller;
 
 import com.bitkulcha.notification_engine.domain.enums.DeviceSetupStatusEnum;
 import com.bitkulcha.notification_engine.domain.enums.DeviceTypeEnum;
+import com.bitkulcha.notification_engine.domain.enums.HouseFeatureEnum;
+import com.bitkulcha.notification_engine.domain.model.AnnouncementModel;
+import com.bitkulcha.notification_engine.domain.model.AnnouncementModelImmtbl;
 import com.bitkulcha.notification_engine.domain.model.DeviceModel;
 import com.bitkulcha.notification_engine.domain.model.DeviceModelImmtbl;
 import com.bitkulcha.notification_engine.domain.model.HouseModel;
@@ -9,6 +12,7 @@ import com.bitkulcha.notification_engine.domain.model.HouseModelImmtbl;
 import com.bitkulcha.notification_engine.domain.model.UserModel;
 import com.bitkulcha.notification_engine.domain.model.UserModelImmtbl;
 import com.bitkulcha.notification_engine.model.AddResidentRequestDto;
+import com.bitkulcha.notification_engine.model.AnnouncementDto;
 import com.bitkulcha.notification_engine.model.ClaimDeviceSecretRequestDto;
 import com.bitkulcha.notification_engine.model.CommitDeviceSecretRequestDto;
 import com.bitkulcha.notification_engine.model.CreateDeviceRequestDto;
@@ -19,20 +23,25 @@ import com.bitkulcha.notification_engine.model.DeviceTypeDto;
 import com.bitkulcha.notification_engine.model.HouseDetailsDto;
 import com.bitkulcha.notification_engine.model.HouseMemberDto;
 import com.bitkulcha.notification_engine.model.UpdateDeviceRequestDto;
+import com.bitkulcha.notification_engine.service.AnnouncementService;
 import com.bitkulcha.notification_engine.service.DeviceOwnerService;
 import com.bitkulcha.notification_engine.service.HomeQService;
+import com.bitkulcha.notification_engine.service.HouseLimits;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 
+import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -50,6 +59,12 @@ class HomeQControllerTest {
 
     @Mock
     private DeviceOwnerService deviceOwnerService;
+
+    @Mock
+    private AnnouncementService announcementService;
+
+    @Spy
+    private HouseLimits limits = new HouseLimits(30, 10);
 
     @InjectMocks
     private HomeQController homeQController;
@@ -71,6 +86,8 @@ class HomeQControllerTest {
                 .addOwners(alice)
                 .addResidents(charlie)
                 .addDevices(garage)
+                .putFeatureOverrides(HouseFeatureEnum.SHELLY, false)
+                .maxResidents(Optional.of(3))
                 .build();
         when(homeQService.getHousesForMember(userId)).thenReturn(List.of(house));
 
@@ -87,6 +104,10 @@ class HomeQControllerTest {
                 assertThat(owner.getEmail()).isEqualTo("alice@example.com");
             });
             assertThat(details.getResidents()).extracting(HouseMemberDto::getName).containsExactly("Charlie");
+            assertThat(details.getFeatures()).containsExactlyInAnyOrderEntriesOf(
+                    Map.of("BLUETOOTH_SETUP", true, "SHELLY", false));
+            assertThat(details.getMaxDevices()).isEqualTo(30);
+            assertThat(details.getMaxResidents()).isEqualTo(3);
             assertThat(details.getDevices()).singleElement().satisfies(device -> {
                 assertThat(device.getId()).isEqualTo(garage.getId().toString());
                 assertThat(device.getType()).isEqualTo(DeviceTypeDto.GARAGE_DOOR);
@@ -94,6 +115,23 @@ class HomeQControllerTest {
                 assertThat(device.getSetupStatus()).isEqualTo(DeviceSetupStatusDto.ACTIVE);
             });
         });
+    }
+
+    @Test
+    void getAnnouncement_returnsTheMessageOrNoContent() {
+        AnnouncementModel announcement = AnnouncementModelImmtbl.builder()
+                .id(UUID.randomUUID())
+                .message("Remote control is down until 18:00")
+                .createdAt(Instant.parse("2026-12-16T10:00:00Z"))
+                .build();
+        when(announcementService.current()).thenReturn(Optional.empty(), Optional.of(announcement));
+
+        assertThat(homeQController.getAnnouncement().getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
+        ResponseEntity<AnnouncementDto> response = homeQController.getAnnouncement();
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(response.getBody().getId()).isEqualTo(announcement.getId().toString());
+        assertThat(response.getBody().getMessage()).isEqualTo("Remote control is down until 18:00");
     }
 
     @Test
